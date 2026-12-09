@@ -65,9 +65,8 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
   Future<void> _save() async {
     if (_nameController.text.trim().isEmpty ||
         _lastName1Controller.text.trim().isEmpty ||
-        _emailController.text.trim().isEmpty ||
-        _phoneController.text.trim().isEmpty) {
-      setState(() => _errorMessage = 'Nombres, apellido, correo y teléfono son obligatorios');
+        _emailController.text.trim().isEmpty) {
+      setState(() => _errorMessage = 'Nombres, apellido y correo son obligatorios');
       return;
     }
 
@@ -86,7 +85,6 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
         "lastName": _lastName1Controller.text.trim(),
         "secondLastName": _lastName2Controller.text.trim(),
         "email": _emailController.text.trim(),
-        "phone": _phoneController.text.trim(),
         "location": _locationController.text.trim(),
         if (esTrabajador) "description": _descriptionController.text.trim(),
         if (esTrabajador) "generalCategoryIds": _selectedCategoryIds,
@@ -102,7 +100,7 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
       );
       Navigator.pop(context);
     } catch (e) {
-      setState(() => _errorMessage = 'Error al actualizar el perfil: $e');
+      setState(() => _errorMessage = e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _isSaving = false);
     }
@@ -192,9 +190,13 @@ class _EditProfileScreenState extends State<EditProfileScreen> {
                       CustomTextField('Correo *', _emailController,
                           icon: Icons.email_outlined),
                       SizedBox(height: 12.h),
+                      // Es con lo que se recupera la cuenta: cambiarlo
+                      // exigirá verificar el número nuevo por SMS.
                       CustomTextField(
-                          'Número de contacto *', _phoneController,
-                          icon: Icons.phone_outlined),
+                          'Número de contacto', _phoneController,
+                          icon: Icons.phone_outlined,
+                          readOnly: true,
+                          helperText: 'Por ahora el celular no se puede cambiar.'),
                     ],
                   ),
                 ),

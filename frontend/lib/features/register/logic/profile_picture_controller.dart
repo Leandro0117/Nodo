@@ -4,7 +4,7 @@ import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:nodo/core/constants/api_constants.dart';
-import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import 'package:nodo/shared/providers/register_provider.dart';
 import 'package:mime/mime.dart';
 import 'package:path/path.dart' as path;
@@ -40,7 +40,7 @@ class ProfilePictureController extends ChangeNotifier {
       // rechazaba el PUT.
       final mimeType =
           lookupMimeType(imagen.path) ?? 'application/octet-stream';
-      final response = await http.get(
+      final response = await ApiClient.get(
         Uri.parse(ApiConstants.generateUploadUrl(fileName, mimeType)),
       );
 
@@ -50,7 +50,7 @@ class ProfilePictureController extends ChangeNotifier {
         debugPrint("URL de subida obtenida: $uploadUrl");
         // Subir la imagen directamente a Firebase con la URL firmada
         final bytes = await imagen.readAsBytes();
-        final putResponse = await http.put(
+        final putResponse = await ApiClient.put(
           Uri.parse(uploadUrl),
           headers: {'Content-Type': mimeType},
           body: bytes,
@@ -97,7 +97,7 @@ class ProfilePictureController extends ChangeNotifier {
     debugPrint("Enviando URL de imagen al backend para el usuario: $id");
     final String apiUrl = ApiConstants.user(id);
     try {
-      final response = await http.put(
+      final response = await ApiClient.put(
         Uri.parse(apiUrl),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'profilePhoto': urlFoto}),

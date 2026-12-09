@@ -3,6 +3,8 @@ import { prisma } from "../database/prisma.js";
 import { verifyPhoneIdToken } from "../utils/firebase.js";
 import { logRegistro, mask } from "../utils/debugLog.js";
 import { deactivateAccount, cleanUpDeactivatedAccount, ActiveJobsError } from "../services/accountService.js";
+import { signSessionToken } from "../utils/auth.js";
+import { privateUser, publicUser } from "../utils/userView.js";
 
 // Solo para desarrollo local (por ejemplo, probar desde Bruno sin SMS).
 // Las cuentas creadas así quedan con verified = false y firebase_uid = null.
@@ -39,25 +41,13 @@ function parseBirthDate(value) {
   return new Date(value);
 }
 
-function omitPassword(user) {
-  if (!user) return user;
-  const { passwordHash, ...rest } = user;
-  return rest;
-}
-
-export const getUsers = async (req, res) => {
-  try {
-    const users = await prisma.appUser.findMany({ include: userInclude });
-    res.json(users.map(omitPassword));
-  } catch (error) {
-    res.status(500).json({ message: "Internal server error", error: error.message });
-  }
-};
-
+// El propio usuario ve todos sus datos; los demás, solo el perfil público.
+// Las cuentas que no están activas no se muestran a nadie más.
 export const getUser = async (req, res) => {
   try {
-    const user = await prisma.appUser.findUnique({
-      where: { id: req.params.id },
+    const isSelf = req.params.id === req.user.id;
+    const user = await prisma.appUser.findFirst({
+      where: { id: req.params.id, ...(isSelf ? {} : { status: "active" }) },
       include: userInclude,
     });
 
@@ -65,7 +55,7 @@ export const getUser = async (req, res) => {
       return res.status(404).json({ message: "No records found" });
     }
 
-    res.json(omitPassword(user));
+    res.json(isSelf ? privateUser(user) : publicUser(user));
   } catch (error) {
     if (!res.headersSent) {
       res.status(500).json({ message: error.message });
@@ -172,9 +162,11 @@ export const createUser = async (req, res) => {
       });
     }
 
+    // La app queda con sesión para terminar el registro (rubros, foto).
     res.status(200).json({
       message: "User registered successfully",
-      user: { ...omitPassword(user), worker: worker ? { ...worker, workerCategories: [] } : null },
+      token: signSessionToken(user),
+      user: { ...privateUser(user), worker: worker ? { ...worker, workerCategories: [] } : null },
     });
   } catch (error) {
     console.error("Error creating user:", error);
@@ -255,7 +247,8 @@ export const login = async (req, res) => {
 
     return res.status(200).json({
       messageSuccess: "Login successful",
-      user: omitPassword(user),
+      token: signSessionToken(user),
+      user: privateUser(user),
     });
   } catch (error) {
     console.error("Error en login:", error);
@@ -263,25 +256,41 @@ export const login = async (req, res) => {
   }
 };
 
+// Campos de AppUser que el usuario puede cambiar por su cuenta. La cédula, el
+// estado, "verified" y la contraseña no se cambian por aquí. El celular
+// tampoco: es con lo que se recupera la cuenta, así que cambiarlo exigirá
+// verificar el número nuevo por SMS.
+const EDITABLE_USER_FIELDS = ["firstName", "lastName", "secondLastName", "email", "location", "profilePhoto", "birthDate"];
+
 export const updateUser = async (req, res) => {
   try {
-    const userId = req.params.id;
-    const data = { ...req.body };
+    const userId = req.user.id;
+    const body = req.body ?? {};
 
-    if (data.password) {
-      data.passwordHash = await bcrypt.hash(data.password, 10);
-      delete data.password;
+    if (body.phone !== undefined) {
+      const current = await prisma.appUser.findUnique({ where: { id: userId }, select: { phone: true } });
+      const requested = toColombianE164(body.phone)?.slice(3);
+      if (requested !== current?.phone) {
+        return res.status(400).json({
+          message: "The phone number cannot be changed from the profile.",
+          code: "PHONE_CHANGE_NOT_ALLOWED",
+        });
+      }
+    }
+
+    const data = {};
+    for (const field of EDITABLE_USER_FIELDS) {
+      if (body[field] !== undefined) data[field] = body[field];
     }
     if (data.birthDate) {
       data.birthDate = parseBirthDate(data.birthDate);
+      if (isNaN(data.birthDate.getTime())) {
+        return res.status(400).json({ message: "Invalid birthDate." });
+      }
     }
 
-    // Estos dos viven en Worker/WorkerCategory, no en AppUser, así que no
-    // pueden pasar por prisma.appUser.update junto con el resto de `data`.
-    const description = data.description;
-    delete data.description;
-    const generalCategoryIds = data.generalCategoryIds;
-    delete data.generalCategoryIds;
+    // Estos dos viven en Worker/WorkerCategory, no en AppUser.
+    const { description, generalCategoryIds } = body;
 
     if (Object.keys(data).length > 0) {
       await prisma.appUser.update({ where: { id: userId }, data });
@@ -305,8 +314,11 @@ export const updateUser = async (req, res) => {
     if (error.code === "P2025") {
       return res.status(404).json({ message: "Record not found" });
     }
+    if (error.code === "P2002") {
+      return res.status(409).json({ message: "That email is already in use." });
+    }
     console.error(error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "Internal server error" });
   }
 };
 
@@ -315,7 +327,7 @@ export const updateUser = async (req, res) => {
 // así que también sirve si alguien reintenta tras un error de red.
 export const activateWorker = async (req, res) => {
   try {
-    const userId = req.params.id;
+    const userId = req.user.id;
     const { description, generalCategoryIds, location } = req.body;
 
     if (!description || !Array.isArray(generalCategoryIds) || generalCategoryIds.length === 0) {
@@ -360,50 +372,53 @@ export const activateWorker = async (req, res) => {
   }
 };
 
+// Recuperar la contraseña exige demostrar que el celular de la cuenta es
+// propio: la app manda el ID token que Firebase entrega tras confirmar el
+// código SMS, igual que en el registro. Cambiarla cierra todas las sesiones.
 export const resetPassword = async (req, res) => {
-  const { email, dni, newPassword } = req.body;
+  const { phoneIdToken, newPassword } = req.body ?? {};
 
-  if (!email || !dni || !newPassword) {
-    return res.status(400).json({ message: "Email, cédula y nueva contraseña son requeridos." });
+  if (!phoneIdToken || !newPassword) {
+    return res.status(400).json({ message: "phoneIdToken and newPassword are required." });
   }
   if (newPassword.length < 6) {
-    return res.status(400).json({ message: "La contraseña debe tener al menos 6 caracteres." });
+    return res.status(400).json({ message: "The password must be at least 6 characters long." });
+  }
+
+  let verifiedPhone;
+  try {
+    ({ phone: verifiedPhone } = await verifyPhoneIdToken(phoneIdToken));
+  } catch {
+    return res.status(401).json({ message: "Phone verification failed or expired." });
   }
 
   try {
-    const user = await prisma.appUser.findFirst({ where: { email, dni } });
+    const localPhone = toColombianE164(verifiedPhone)?.slice(3);
+    const user = localPhone
+      ? await prisma.appUser.findFirst({ where: { phone: localPhone, status: "active" } })
+      : null;
     if (!user) {
-      return res.status(404).json({ message: "No se encontró una cuenta con ese correo y cédula." });
+      return res.status(404).json({ message: "There is no account with that phone number." });
     }
 
     const passwordHash = await bcrypt.hash(newPassword, 10);
-    await prisma.appUser.update({ where: { id: user.id }, data: { passwordHash } });
+    await prisma.appUser.update({
+      where: { id: user.id },
+      data: { passwordHash, tokenVersion: { increment: 1 } },
+    });
 
-    res.json({ message: "Contraseña actualizada correctamente." });
+    res.json({ message: "Password updated." });
   } catch (error) {
-    console.error(error);
-    res.status(500).json({ message: error.message });
-  }
-};
-
-export const deleteUser = async (req, res) => {
-  try {
-    await prisma.appUser.delete({ where: { id: req.params.id } });
-    res.json({ message: "Record deleted successfully" });
-  } catch (error) {
-    if (error.code === "P2025") {
-      return res.status(404).json({ message: "Record not found" });
-    }
-    console.error(error);
-    res.status(500).json({ message: error.message });
+    console.error("Error resetting password:", error);
+    res.status(500).json({ message: "Internal server error" });
   }
 };
 
 // Irreversible: bloquea la cuenta y reemplaza sus datos personales por valores
-// neutros. Pide la contraseña porque todavía no hay middleware de
-// autenticación: sin ella, cualquiera que conozca el id podría desactivarla.
+// neutros. Además de la sesión pide la contraseña, para que un celular
+// desbloqueado en manos de otro no baste para borrar la cuenta.
 export const deactivateUser = async (req, res) => {
-  const userId = req.params.id;
+  const userId = req.user.id;
   const { password } = req.body ?? {};
 
   if (!password) {

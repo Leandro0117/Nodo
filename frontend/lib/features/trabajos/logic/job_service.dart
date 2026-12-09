@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import 'package:nodo/core/constants/api_constants.dart';
 import 'package:flutter/material.dart';
 
@@ -9,7 +9,7 @@ class JobService {
       String publicacionId, String trabajadorId) async {
     debugPrint("💬Postulando...");
     try {
-      final response = await http.post(
+      final response = await ApiClient.post(
         Uri.parse(ApiConstants.apply),
         headers: {
           'Content-Type': 'application/json',
@@ -39,7 +39,7 @@ class JobService {
   static Future<void> deleteApplication(String applicationId) async {
     debugPrint("💬Eliminando postulación...");
     try {
-      final response = await http.delete(
+      final response = await ApiClient.delete(
         Uri.parse(ApiConstants.application(applicationId)),
         headers: {
           'Content-Type': 'application/json',
@@ -62,27 +62,9 @@ class JobService {
     }
   }
 
-  static Future<void> acceptApplication(
-      String applicationId, String newStatus) async {
-    final url =
-        Uri.parse(ApiConstants.application(applicationId));
-
-    final response = await http.put(
-      url,
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'status': newStatus}),
-    );
-
-    if (response.statusCode == 200) {
-      debugPrint("❕❕❕Status code 200");
-    } else {
-      debugPrint("❕❕❕Error");
-    }
-  }
-
   static Future<List<dynamic>> fetchPosts() async {
     debugPrint("💬 Haciendo fetch a publicaciones");
-    final response = await http.get(
+    final response = await ApiClient.get(
       Uri.parse(ApiConstants.posts),
       headers: {'Content-Type': 'application/json'},
     );
@@ -98,7 +80,7 @@ class JobService {
 
   static Future<List<dynamic>> fetchPostsForWorker(String workerId) async {
     debugPrint("💬 Haciendo fetch a publicaciones para trabajador $workerId");
-    final response = await http.get(
+    final response = await ApiClient.get(
       Uri.parse(ApiConstants.postsForWorker(workerId)),
       headers: {'Content-Type': 'application/json'},
     );
@@ -117,7 +99,7 @@ class JobService {
     final clientIds =
         posts.map((p) => p['clientId']).toSet().toList();
     for (final clientId in clientIds) {
-      final response = await http.get(
+      final response = await ApiClient.get(
         Uri.parse(ApiConstants.user(clientId)),
         headers: {'Content-Type': 'application/json'},
       );
@@ -138,7 +120,7 @@ class JobService {
 
   static Future<List<dynamic>> fetchApplicationsByUser(
       String userId) async {
-    final response = await http.get(
+    final response = await ApiClient.get(
       Uri.parse(ApiConstants.applicationsByUserId(userId)),
       headers: {
         'Content-Type': 'application/json',
@@ -195,7 +177,7 @@ class JobService {
 
     final url = Uri.parse(ApiConstants.finishJob);
 
-    final response = await http.put(
+    final response = await ApiClient.put(
       url,
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({

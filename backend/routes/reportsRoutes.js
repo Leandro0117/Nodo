@@ -1,16 +1,9 @@
 import {Router} from 'express';
-import {
-    getReports,
-    getReport,
-    getReportByPostId,
-    createReport
-} from '../controllers/reportController.js';
+import { createReport } from '../controllers/reportController.js';
+import { requireAuth } from '../utils/auth.js';
 
 const reportRouter = Router ();
 
-reportRouter.get('/api/reports', getReports);
-reportRouter.get('/api/report/:id', getReport);
-reportRouter.get('/api/reportByPostId/:id', getReportByPostId);
-reportRouter.post('/api/report', createReport);
+reportRouter.post('/api/report', requireAuth, createReport);
 
 export default reportRouter;

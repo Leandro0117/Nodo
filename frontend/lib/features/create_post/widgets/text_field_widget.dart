@@ -9,6 +9,8 @@ class CustomTextField extends StatelessWidget {
   final bool isNumber;
   final IconData? icon;
   final List<TextInputFormatter>? inputFormatters;
+  final bool readOnly;
+  final String? helperText;
 
   const CustomTextField(
     this.label,
@@ -17,17 +19,21 @@ class CustomTextField extends StatelessWidget {
     this.isNumber = false,
     this.icon,
     this.inputFormatters,
+    this.readOnly = false,
+    this.helperText,
   });
 
   @override
   Widget build(BuildContext context) {
     return TextField(
       controller: controller,
+      readOnly: readOnly,
       keyboardType: isNumber ? TextInputType.number : TextInputType.text,
       inputFormatters: inputFormatters,
       style: AppTypography.body,
       decoration: InputDecoration(
         labelText: label,
+        helperText: helperText,
         labelStyle: AppTypography.body.copyWith(color: AppColors.slateGrey),
         prefixIcon: icon != null
             ? Icon(icon, size: 18.r, color: AppColors.slateGrey)

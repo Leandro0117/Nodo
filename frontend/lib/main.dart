@@ -25,6 +25,7 @@ import 'package:nodo/features/register/logic/profile_picture_controller.dart';
 import 'package:nodo/features/register/logic/register_controller.dart';
 import 'package:nodo/features/trabajos/screens/jobs_dashboard_screen.dart';
 import 'package:nodo/features/trabajos/screens/thanks_screen.dart';
+import 'package:nodo/core/services/api_client.dart';
 import 'package:nodo/core/services/notification_service.dart';
 import 'package:nodo/shared/providers/categorie_provider.dart';
 import 'package:nodo/shared/providers/general_category_provider.dart';
@@ -59,6 +60,7 @@ void main() async {
   //await NotificacionService.instance.initialize();
   // Inicialización para Android y iOS
   final firstTime = await isFirstTime();
+  ApiClient.onSessionExpired = _goToLoginAfterSessionExpired;
   //Firebase Cloud Messaging para las notificaciones push
 
   runApp(
@@ -87,6 +89,21 @@ void main() async {
       ],
       child: MyApp(firstTime: firstTime),
     ),
+  );
+}
+
+/// La API rechazó la sesión (venció, se cambió la contraseña o la cuenta ya
+/// no está activa): se vuelve al login desde cualquier pantalla.
+void _goToLoginAfterSessionExpired() {
+  final navigator = NotificationService.navigatorKey.currentState;
+  final context = NotificationService.navigatorKey.currentContext;
+  if (navigator == null || context == null) return;
+
+  Provider.of<UserProvider>(context, listen: false).clearSession();
+  navigator.pushNamedAndRemoveUntil(AppRoutes.login, (_) => false);
+  ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+    const SnackBar(
+        content: Text('Tu sesión terminó. Inicia sesión de nuevo.')),
   );
 }
 

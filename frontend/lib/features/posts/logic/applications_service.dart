@@ -1,11 +1,11 @@
 import 'dart:convert';
-import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import 'package:nodo/core/constants/api_constants.dart';
 import 'package:nodo/features/posts/models/job_application.dart';
 
 class ApplicationsService {
   Future<List<JobApplication>> getApplicationsByPostId(String postId) async {
-    final response = await http.get(
+    final response = await ApiClient.get(
       Uri.parse(ApiConstants.applicationsByPostId(postId)),
     );
 
@@ -23,7 +23,7 @@ class ApplicationsService {
 
   Future<bool> updateApplicationStatus(
       String applicationId, String newStatus) async {
-    final response = await http.put(
+    final response = await ApiClient.put(
       Uri.parse(ApiConstants.application(applicationId)),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'status': newStatus}),

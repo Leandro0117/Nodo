@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import 'package:provider/provider.dart';
 import 'package:nodo/core/constants/api_constants.dart';
 import 'package:nodo/core/theme/app_theme.dart';
@@ -95,7 +96,7 @@ class RegisterController extends ChangeNotifier {
           'cédula ${user["dni"]}');
       // Antes de gastar un SMS, confirmar que el registro no va a chocar
       // con una cuenta existente.
-      final response = await http.post(
+      final response = await ApiClient.post(
         Uri.parse(ApiConstants.userAvailability),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
@@ -150,7 +151,7 @@ class RegisterController extends ChangeNotifier {
     final registerProvider = context.read<RegisterProvider>();
     _setLoading(true);
     try {
-      final response = await http.post(
+      final response = await ApiClient.post(
         Uri.parse(ApiConstants.user()),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({...user, "phoneIdToken": phoneIdToken}),
@@ -161,6 +162,8 @@ class RegisterController extends ChangeNotifier {
       if (response.statusCode == 200) {
         final body = jsonDecode(response.body);
         final id = body['user']['id'] as String;
+        // Sesión para terminar el registro: rubros y foto de perfil.
+        ApiClient.setToken(body['token'] as String?);
         registerProvider.setRegisterData(
           id: id,
           email: user["email"] as String,
@@ -216,13 +219,10 @@ class RegisterController extends ChangeNotifier {
   Future<void> _createWorkerCategory(
       String workerId, List<String> generalCategoryIds) async {
     try {
-      final response = await http.post(
+      final response = await ApiClient.post(
         Uri.parse(ApiConstants.workerCategory),
         headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          "workerId": workerId,
-          "generalCategoryIds": generalCategoryIds,
-        }),
+        body: jsonEncode({"generalCategoryIds": generalCategoryIds}),
       );
 
       logPaso('Paso 2 · cuenta', 'Respuesta de createWorkerCategory: ${_resumen(response)}');

@@ -1,11 +1,12 @@
 import 'dart:convert';
 import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import '../../models/user.dart';
 import '../constants/api_constants.dart';
 
 class UserService {
   Future<User> getUser(String id) async {
-    final response = await http.get(Uri.parse(ApiConstants.user(id)));
+    final response = await ApiClient.get(Uri.parse(ApiConstants.user(id)));
 
     if (response.statusCode == 200) {
       return User.fromJson(jsonDecode(response.body));
@@ -14,14 +15,17 @@ class UserService {
   }
 
   Future<void> updateUser(String id, Map<String, dynamic> data) async {
-    final response = await http.put(
+    final response = await ApiClient.put(
       Uri.parse(ApiConstants.user(id)),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode(data),
     );
 
+    if (response.statusCode == 409) {
+      throw Exception('Ese correo ya está en uso por otra cuenta.');
+    }
     if (response.statusCode != 200) {
-      throw Exception('Error al actualizar el perfil (${response.statusCode})');
+      throw Exception('No pudimos actualizar el perfil (${response.statusCode}).');
     }
   }
 
@@ -30,7 +34,7 @@ class UserService {
   Future<void> deactivateAccount(String id, String password) async {
     http.Response response;
     try {
-      response = await http.post(
+      response = await ApiClient.post(
         Uri.parse(ApiConstants.deactivateUser(id)),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({'password': password}),
@@ -52,7 +56,7 @@ class UserService {
   }
 
   Future<void> activateWorker(String id, Map<String, dynamic> data) async {
-    final response = await http.post(
+    final response = await ApiClient.post(
       Uri.parse(ApiConstants.activateWorker(id)),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode(data),

@@ -153,6 +153,9 @@ model AppUser {
   // número, así que quien vuelve a registrarse con el mismo celular puede
   // traer el uid que quedó pendiente en su cuenta desactivada.
   firebaseUid      String?    @map("firebase_uid")
+  // Va dentro de cada token de sesión. Subirlo invalida todas las sesiones
+  // abiertas: se hace al cambiar la contraseña y al desactivar la cuenta.
+  tokenVersion     Int        @default(0) @map("token_version")
 
   bankAccounts      BankAccount[]
   worker            Worker?

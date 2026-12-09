@@ -255,8 +255,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
   Widget _buildActions() {
     final showPostular = !widget.desdePostulaciones;
     final showHablar = _estadoPostulacion != 'finished';
-    final showAceptar =
-        widget.desdePostulaciones && _estadoPostulacion == 'pending';
     final showTerminado =
         widget.desdePostulaciones && _estadoPostulacion == 'accepted';
     final showEliminar = widget.desdePostulaciones &&
@@ -286,23 +284,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
             ),
           if (showHablar) ...[
             if (showPostular) SizedBox(height: 8.h),
-            _ActionButton(
-              label: 'Hablar con $_nombreCliente',
-              icon: Icons.chat_bubble_outline_rounded,
-              color: AppColors.slateGrey,
-              outlined: true,
-              onTap: () => Navigator.push(context,
-                  MaterialPageRoute(builder: (_) => const ChatScreen())),
-            ),
-          ],
-          if (showAceptar) ...[
-            _ActionButton(
-              label: 'Aceptar trabajo',
-              icon: Icons.check_circle_outline_rounded,
-              color: Colors.green.shade600,
-              onTap: _aceptar,
-            ),
-            SizedBox(height: 8.h),
             _ActionButton(
               label: 'Hablar con $_nombreCliente',
               icon: Icons.chat_bubble_outline_rounded,
@@ -375,19 +356,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
       _snack('Error al postularse: $e');
     } finally {
       if (mounted) setState(() => _isApplying = false);
-    }
-  }
-
-  Future<void> _aceptar() async {
-    try {
-      await JobService.acceptApplication(widget.postulacion?['id'], 'accepted');
-      if (!mounted) return;
-      Navigator.of(context).pop();
-      _snack('¡Has aceptado el trabajo exitosamente!');
-      widget.onPostulacionCambiada?.call();
-    } catch (e) {
-      if (!mounted) return;
-      _snack('Error al aceptar postulación: $e');
     }
   }
 

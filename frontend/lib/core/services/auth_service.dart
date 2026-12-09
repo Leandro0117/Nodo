@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'package:flutter/material.dart';
 import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import '../constants/api_constants.dart';
@@ -10,7 +11,7 @@ class AuthService {
   Future<User?> login(String identificador, String contrasena) async {
     http.Response response;
     try {
-      response = await http.post(
+      response = await ApiClient.post(
         Uri.parse(ApiConstants.login),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
@@ -26,6 +27,8 @@ class AuthService {
     if (response.statusCode == 200) {
       final data = jsonDecode(response.body);
       final usuario = User.fromJson(data['user']);
+      // Desde aquí cada petición a la API va con esta sesión.
+      ApiClient.setToken(data['token'] as String?);
       // El registro del token push es secundario: si falla (intermitente,
       // depende de Play Services/red), no debe bloquear un login exitoso.
       try {
@@ -50,9 +53,13 @@ class AuthService {
 
   Future<void> logout(String userId) async {
     try {
+      // Necesita la sesión todavía abierta: el backend borra el token push
+      // del usuario de la sesión.
       await _deleteTokenFCM(userId);
     } catch (e) {
       debugPrint('Error al cerrar sesión: $e');
+    } finally {
+      ApiClient.clearSession();
     }
   }
 
@@ -65,10 +72,10 @@ class AuthService {
 
     if (tokenGuardado == nuevoToken) return;
 
-    final response = await http.post(
+    final response = await ApiClient.post(
       Uri.parse(ApiConstants.token),
       headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'userId': userId, 'token': nuevoToken}),
+      body: jsonEncode({'token': nuevoToken}),
     );
 
     if (response.statusCode == 200) {
@@ -80,11 +87,7 @@ class AuthService {
 
   Future<void> _deleteTokenFCM(String userId) async {
     await FirebaseMessaging.instance.deleteToken();
-    await http.delete(
-      Uri.parse(ApiConstants.token),
-      headers: {'Content-Type': 'application/json'},
-      body: jsonEncode({'userId': userId}),
-    );
+    await ApiClient.delete(Uri.parse(ApiConstants.token));
     final prefs = await SharedPreferences.getInstance();
     await prefs.remove('fcm_token');
   }

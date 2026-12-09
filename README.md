@@ -55,6 +55,14 @@ npm start      # modo normal
 
 El servidor expone los endpoints bajo `/api` (ver `backend/routes/`).
 
+### Autenticación
+
+- `POST /api/login` y `POST /api/user` (registro) devuelven un `token` (JWT). La app lo manda en cada petición como `Authorization: Bearer <token>`.
+- Son públicas solo: login, registro, `user/availability`, `resetPassword`, y la lectura de categorías y ubicaciones. Todo lo demás exige sesión.
+- Las rutas nunca confían en un id de usuario que venga en el body: el usuario es siempre el de la sesión (`req.user`, ver `backend/utils/auth.js`). Las que llevan el id en la URL (`/user/:id`, `postsByUserId/:id`…) solo responden al propio usuario.
+- Cambiar la contraseña (por `resetPassword`, que exige el código SMS del celular de la cuenta) o desactivar la cuenta invalida todas las sesiones abiertas.
+- Si la sesión ya no sirve, la API responde `401` con `code: "SESSION_INVALID"` (o `403` con `code: "ACCOUNT_INACTIVE"`) y la app vuelve al login.
+
 ## Frontend
 
 Stack: Flutter + Provider + Firebase (Auth para el SMS, Storage, Messaging).
@@ -71,5 +79,6 @@ flutter run
 ## Pendientes conocidos
 
 - Rotar las credenciales de Firebase, PostgreSQL y Redis que estuvieron hardcodeadas: ya se leen de variables de entorno, pero las claves viejas siguen en el historial de git.
-- La API todavía no tiene autenticación por token ni autorización por dueño del recurso.
+- Las fotos de las publicaciones se suben directo a Firebase Storage desde la app, sin sesión de Firebase: revisar que las reglas de Storage no permitan escribir a cualquiera.
+- Cambiar el celular desde el perfil está deshabilitado hasta que exista la verificación del número nuevo por SMS.
 - El chat real y las reseñas están en la rama `localChangesK`, pendientes de integrar en `develop`.

@@ -2,10 +2,11 @@ import { prisma } from "../database/prisma.js";
 import { sendNotificationToUser } from "../utils/firebase.js";
 
 export const saveToken = async (req, res) => {
-  const { userId, token } = req.body;
+  const userId = req.user.id;
+  const { token } = req.body;
 
-  if (!userId || !token) {
-    return res.status(400).json({ message: "Missing required data (userId or token)." });
+  if (!token) {
+    return res.status(400).json({ message: "Missing required data (token)." });
   }
 
   try {
@@ -45,11 +46,7 @@ export const saveToken = async (req, res) => {
 };
 
 export const deleteToken = async (req, res) => {
-  const { userId } = req.body;
-
-  if (!userId) {
-    return res.status(400).json({ message: "userId is required." });
-  }
+  const userId = req.user.id;
 
   try {
     const user = await prisma.appUser.findUnique({ where: { id: userId } });

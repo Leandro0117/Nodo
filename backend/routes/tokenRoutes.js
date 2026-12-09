@@ -3,12 +3,12 @@ import {
     saveToken,
     deleteToken,
 } from '../controllers/tokenController.js';
-import { requireActiveUser } from '../utils/requireActiveUser.js';
+import { requireAuth } from '../utils/auth.js';
 
 const tokenRouter = Router ();
 
-tokenRouter.post('/api/token', requireActiveUser((req) => req.body?.userId), saveToken);
-tokenRouter.delete('/api/token', deleteToken);
-
+// Siempre el token push del usuario de la sesión.
+tokenRouter.post('/api/token', requireAuth, saveToken);
+tokenRouter.delete('/api/token', requireAuth, deleteToken);
 
 export default tokenRouter;

@@ -3,7 +3,7 @@ import 'package:nodo/core/constants/api_constants.dart';
 import 'package:nodo/features/trabajos/screens/thanks_screen.dart';
 import 'package:nodo/shared/providers/user_provider.dart';
 import 'package:provider/provider.dart';
-import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import 'dart:convert';
 import 'package:nodo/core/theme/app_theme.dart';
 
@@ -65,7 +65,7 @@ class _ReportScreenState extends State<ReportScreen> {
     final url = Uri.parse(ApiConstants.report);
 
     try {
-      final response = await http.post(
+      final response = await ApiClient.post(
         url,
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
