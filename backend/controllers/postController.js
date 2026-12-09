@@ -18,6 +18,27 @@ export function serializePost(post) {
   };
 }
 
+/**
+ * Busca la publicación de la URL y comprueba que sea del usuario de la
+ * sesión. Si no, responde 404/403 y devuelve null.
+ */
+async function findOwnedPost(req, res) {
+  const post = await prisma.post.findUnique({ where: { id: req.params.id } });
+  if (!post) {
+    res.status(404).json({ message: "Record not found" });
+    return null;
+  }
+  if (post.clientId !== req.user.id) {
+    res.status(403).json({ message: "Only the owner can modify this post." });
+    return null;
+  }
+  return post;
+}
+
+// Lo que el dueño puede cambiar de su publicación. El estado lo mueven las
+// postulaciones y el cierre del trabajo, no una edición.
+const EDITABLE_POST_FIELDS = ["title", "description", "location", "budget", "deadline"];
+
 export const getPosts = async (req, res) => {
   try {
     const posts = await prisma.post.findMany({ where: activeOwner, include: postInclude });
@@ -106,10 +127,10 @@ export const getPostsByUserId = async (req, res) => {
 
 export const createPost = async (req, res) => {
   try {
-    const { clientId, title, specificCategoryIds, location, budget, deadline, description } = req.body;
+    const clientId = req.user.id;
+    const { title, specificCategoryIds, location, budget, deadline, description } = req.body;
 
     if (
-      !clientId ||
       !specificCategoryIds ||
       !Array.isArray(specificCategoryIds) ||
       specificCategoryIds.length === 0 ||
@@ -120,11 +141,6 @@ export const createPost = async (req, res) => {
       !deadline
     ) {
       return res.status(400).json({ message: "Missing required fields or invalid categories." });
-    }
-
-    const client = await prisma.appUser.findUnique({ where: { id: clientId } });
-    if (!client) {
-      return res.status(404).json({ message: "Client does not exist." });
     }
 
     const categoryIds = specificCategoryIds.map(Number);
@@ -168,7 +184,9 @@ export const createPost = async (req, res) => {
 // database constraint.
 export const addPostPhotos = async (req, res) => {
   try {
-    const postId = req.params.id;
+    const post = await findOwnedPost(req, res);
+    if (!post) return;
+    const postId = post.id;
     const { urls } = req.body;
 
     if (!Array.isArray(urls) || urls.length === 0) {
@@ -199,13 +217,20 @@ export const addPostPhotos = async (req, res) => {
 
 export const updatePost = async (req, res) => {
   try {
-    const postId = req.params.id;
-    const data = { ...req.body };
+    const post = await findOwnedPost(req, res);
+    if (!post) return;
+    const postId = post.id;
+    const body = req.body ?? {};
+
+    const data = {};
+    for (const field of EDITABLE_POST_FIELDS) {
+      if (body[field] !== undefined) data[field] = body[field];
+    }
+    if (data.budget !== undefined) data.budget = Number(data.budget);
 
     // Photos go to their own table, not a column on post.
-    if (data.photos) {
-      const urls = Array.isArray(data.photos) ? data.photos : [data.photos];
-      delete data.photos;
+    if (body.photos) {
+      const urls = Array.isArray(body.photos) ? body.photos : [body.photos];
       const existingCount = await prisma.postPhoto.count({ where: { postId } });
       await prisma.postPhoto.createMany({
         data: urls.map((url, index) => ({ postId, url, sortOrder: existingCount + index })),
@@ -213,9 +238,8 @@ export const updatePost = async (req, res) => {
     }
 
     // Las categorías son una relación, no una columna escalar: se reemplaza el conjunto.
-    if (data.specificCategoryIds) {
-      const categoryIds = data.specificCategoryIds.map(Number);
-      delete data.specificCategoryIds;
+    if (Array.isArray(body.specificCategoryIds)) {
+      const categoryIds = body.specificCategoryIds.map(Number);
 
       const matchingCategories = await prisma.specificCategory.findMany({
         where: { id: { in: categoryIds } },
@@ -250,7 +274,9 @@ export const updatePost = async (req, res) => {
 
 export const deletePost = async (req, res) => {
   try {
-    const postId = req.params.id;
+    const post = await findOwnedPost(req, res);
+    if (!post) return;
+    const postId = post.id;
     await prisma.post.delete({ where: { id: postId } });
 
     try {

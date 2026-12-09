@@ -1,30 +1,28 @@
 import {Router} from 'express';
 import {
-    getUsers,
     getUser,
     createUser,
     checkAvailability,
-    deleteUser,
     deactivateUser,
     updateUser,
     activateWorker,
     login,
     resetPassword,
 } from '../controllers/userController.js';
-import { requireActiveUser } from '../utils/requireActiveUser.js';
+import { requireAuth, requireSelf } from '../utils/auth.js';
 
 const userRouter = Router ();
 
-userRouter.get('/api/users', getUsers);
-userRouter.get('/api/user/:id', getUser);
+// Públicas: todavía no hay sesión.
+userRouter.post('/api/login', login);
 userRouter.post('/api/user', createUser);
 // Antes de enviar el SMS del registro. POST para no poner datos personales en la URL.
 userRouter.post('/api/user/availability', checkAvailability);
-userRouter.delete('/api/user/:id', deleteUser);
-userRouter.post('/api/user/:id/deactivate', deactivateUser);
-userRouter.put('/api/user/:id', requireActiveUser((req) => req.params.id), updateUser);
-userRouter.post('/api/activateWorker/:id', requireActiveUser((req) => req.params.id), activateWorker);
-userRouter.post('/api/login', login);
 userRouter.post('/api/resetPassword', resetPassword);
+
+userRouter.get('/api/user/:id', requireAuth, getUser);
+userRouter.put('/api/user/:id', requireAuth, requireSelf(), updateUser);
+userRouter.post('/api/user/:id/deactivate', requireAuth, requireSelf(), deactivateUser);
+userRouter.post('/api/activateWorker/:id', requireAuth, requireSelf(), activateWorker);
 
 export default userRouter;

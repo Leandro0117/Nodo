@@ -1,18 +1,50 @@
 import { prisma } from "../database/prisma.js";
 import { saveNotification } from "../services/notificationService.js";
 import { postInclude, serializePost } from "./postController.js";
+import { applicantUser } from "../utils/userView.js";
+
+/**
+ * Busca la postulación de la URL junto con su publicación y comprueba que el
+ * usuario de la sesión sea una de las dos partes. Devuelve
+ * { application, isWorker, isOwner } o null si ya respondió 404/403.
+ */
+async function findApplicationForParticipant(req, res) {
+  const application = await prisma.application.findUnique({
+    where: { id: req.params.id },
+    include: { post: { select: { id: true, clientId: true, status: true, title: true } } },
+  });
+  if (!application) {
+    res.status(404).json({ message: "Application not found" });
+    return null;
+  }
+  const isWorker = application.workerId === req.user.id;
+  const isOwner = application.post.clientId === req.user.id;
+  if (!isWorker && !isOwner) {
+    res.status(403).json({ message: "You are not part of this application." });
+    return null;
+  }
+  return { application, isWorker, isOwner };
+}
 
 // Business rule (not expressible as a constraint): a worker can re-apply to
 // the same post if their last application was 'withdrawn', but NOT if it
 // was 'rejected'.
 export const apply = async (req, res) => {
-  const { postId, workerId } = req.body;
+  const { postId } = req.body;
+  const workerId = req.user.id;
+
+  if (!req.user.isWorker) {
+    return res.status(403).json({ message: "Only workers can apply." });
+  }
 
   try {
     // La publicación de una cuenta que ya no está activa no admite postulaciones.
     const post = await prisma.post.findFirst({ where: { id: postId, client: { status: "active" } } });
     if (!post) {
       return res.status(404).json({ message: "Post not found" });
+    }
+    if (post.clientId === workerId) {
+      return res.status(403).json({ message: "You cannot apply to your own post." });
     }
 
     const lastApplication = await prisma.application.findFirst({
@@ -54,26 +86,15 @@ export const apply = async (req, res) => {
   }
 };
 
-export const getApplications = async (req, res) => {
-  try {
-    const applications = await prisma.application.findMany();
-    res.json(applications);
-  } catch (error) {
-    res.status(500).json({ message: "Internal server error", error: error.message });
-  }
-};
-
 export const getApplication = async (req, res) => {
   try {
-    const application = await prisma.application.findUnique({ where: { id: req.params.id } });
-    if (!application) {
-      return res.status(404).json({ message: "No records found" });
-    }
+    const found = await findApplicationForParticipant(req, res);
+    if (!found) return;
+    const { post, ...application } = found.application;
     res.json(application);
   } catch (error) {
-    if (!res.headersSent) {
-      res.status(500).json({ message: error.message });
-    }
+    console.error("Error fetching application:", error);
+    res.status(500).json({ message: "Internal server error" });
   }
 };
 
@@ -118,8 +139,17 @@ export const getApplicationsByUserId = async (req, res) => {
   }
 };
 
+// Solo el dueño de la publicación ve quiénes se postularon.
 export const getApplicationsByPostId = async (req, res) => {
   try {
+    const post = await prisma.post.findUnique({ where: { id: req.params.id }, select: { clientId: true } });
+    if (!post) {
+      return res.status(404).json({ message: "Post not found" });
+    }
+    if (post.clientId !== req.user.id) {
+      return res.status(403).json({ message: "Only the owner can see the applications of this post." });
+    }
+
     const applications = await prisma.application.findMany({
       where: { postId: req.params.id },
       include: {
@@ -136,13 +166,10 @@ export const getApplicationsByPostId = async (req, res) => {
       return res.status(204).json({ message: "No records found" });
     }
 
-    const sanitized = applications.map((application) => {
-      const { passwordHash, fcmToken, ...user } = application.worker.user;
-      return {
-        ...application,
-        worker: { ...application.worker, user },
-      };
-    });
+    const sanitized = applications.map((application) => ({
+      ...application,
+      worker: { ...application.worker, user: applicantUser(application.worker.user) },
+    }));
 
     res.status(200).json(sanitized);
   } catch (error) {
@@ -152,20 +179,44 @@ export const getApplicationsByPostId = async (req, res) => {
   }
 };
 
+// Quién puede mover una postulación:
+//  - el dueño de la publicación la acepta o la rechaza mientras esté pendiente;
+//  - el trabajador la retira (withdrawn) mientras no esté aceptada.
 export const updateApplication = async (req, res) => {
-  const applicationId = req.params.id;
-  const { status } = req.body;
+  const { status } = req.body ?? {};
 
   try {
-    const application = await prisma.application.findUnique({ where: { id: applicationId } });
-    if (!application) {
-      return res.status(404).json({ message: "Application not found" });
+    const found = await findApplicationForParticipant(req, res);
+    if (!found) return;
+    const { application, isWorker, isOwner } = found;
+    const applicationId = application.id;
+
+    if (status === "accepted" || status === "rejected") {
+      if (!isOwner) {
+        return res.status(403).json({ message: "Only the owner of the post can accept or reject applications." });
+      }
+      if (application.status !== "pending") {
+        return res.status(409).json({ message: `The application is already ${application.status}.` });
+      }
+    } else if (status === "withdrawn") {
+      if (!isWorker) {
+        return res.status(403).json({ message: "Only the worker can withdraw the application." });
+      }
+      if (application.status !== "pending") {
+        return res.status(409).json({ message: `The application is already ${application.status}.` });
+      }
+    } else {
+      return res.status(400).json({ message: "status must be accepted, rejected or withdrawn." });
     }
 
     if (status === "accepted") {
+      if (application.post.status !== "pending") {
+        return res.status(409).json({ message: "This post already has a worker assigned or is closed." });
+      }
+
       await prisma.$transaction([
         prisma.application.updateMany({
-          where: { postId: application.postId, id: { not: applicationId } },
+          where: { postId: application.postId, id: { not: applicationId }, status: "pending" },
           data: { status: "rejected" },
         }),
         prisma.application.update({
@@ -181,13 +232,12 @@ export const updateApplication = async (req, res) => {
         }),
       ]);
 
-      const post = await prisma.post.findUnique({ where: { id: application.postId } });
       await saveNotification(
-        post.clientId,
+        application.workerId,
         "application_accepted",
-        "A worker has accepted your offer",
-        "The worker has accepted the job. You can start the conversation to coordinate details",
-        {}
+        "You got the job!",
+        `The client accepted your application for "${application.post.title}". You can start the conversation to coordinate details.`,
+        { postId: application.postId, applicationId }
       );
 
       return res.json({ message: "Application updated successfully" });
@@ -205,20 +255,28 @@ export const updateApplication = async (req, res) => {
   }
 };
 
+// El trabajador borra su postulación (la app lo usa para "retirarse"). Una
+// postulación aceptada ya tiene un servicio y no se puede borrar.
 export const deleteApplication = async (req, res) => {
   try {
-    await prisma.application.delete({ where: { id: req.params.id } });
+    const found = await findApplicationForParticipant(req, res);
+    if (!found) return;
+    if (!found.isWorker) {
+      return res.status(403).json({ message: "Only the worker can delete the application." });
+    }
+    if (found.application.status === "accepted") {
+      return res.status(409).json({ message: "An accepted application cannot be deleted." });
+    }
+
+    await prisma.application.delete({ where: { id: found.application.id } });
     res.json({ message: "Record deleted successfully" });
   } catch (error) {
-    if (error.code === "P2025") {
-      return res.status(404).json({ message: "Record not found" });
-    }
     if (error.code === "P2003") {
       return res.status(409).json({
         message: "Cannot delete: this application has an associated service or other related records.",
       });
     }
     console.error(error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "Internal server error" });
   }
 };

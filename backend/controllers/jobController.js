@@ -11,6 +11,14 @@ export const finishJob = async (req, res) => {
   try {
     // The client confirms the job is done: closes the service and the post.
     if (postId) {
+      const post = await prisma.post.findUnique({ where: { id: postId }, select: { clientId: true } });
+      if (!post) {
+        return res.status(404).json({ message: "Post not found." });
+      }
+      if (post.clientId !== req.user.id) {
+        return res.status(403).json({ message: "Only the owner of the post can confirm the job is finished." });
+      }
+
       const application = await prisma.application.findFirst({
         where: { postId, status: "accepted" },
         include: { service: true },
@@ -51,6 +59,12 @@ export const finishJob = async (req, res) => {
 
       if (!application) {
         return res.status(404).json({ message: "Application not found." });
+      }
+      if (application.workerId !== req.user.id) {
+        return res.status(403).json({ message: "Only the assigned worker can mark the job as done." });
+      }
+      if (application.status !== "accepted") {
+        return res.status(409).json({ message: "Only an accepted application can be marked as done." });
       }
 
       await saveNotification(
