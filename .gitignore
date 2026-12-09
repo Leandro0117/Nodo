@@ -3,3 +3,26 @@
 /android/
 /ios/
 /macos/
+
+# Caché de Flutter/Dart y del IDE generados al abrir el repo desde la raíz
+.dart_tool/
+.flutter-plugins
+.flutter-plugins-dependencies
+.idea/
+*.iml
+.vscode/
+
+# Sistema operativo
+.DS_Store
+Thumbs.db
+
+# Credenciales y variables de entorno (las plantillas sí se versionan)
+.env
+.env.*
+!.env.example
+!.env.template
+serviceAccount.json
+
+# Volcados de base de datos: pueden traer datos personales
+*.dump
+*backup*.sql
