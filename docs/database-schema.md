@@ -1,6 +1,20 @@
 # Esquema de base de datos
 
-Fuente de verdad: [`database/script.sql`](../database/script.sql) (PostgreSQL). Este documento explica el *por qué* de cada decisión, no solo el *qué* — para eso ya está el script.
+> **Documento histórico (junio 2026).** La fuente de verdad del esquema es ahora [`backend/prisma/schema.prisma`](../backend/prisma/schema.prisma), con tablas en inglés. El `database/script.sql` que se menciona abajo se eliminó del repo (sigue en el historial de git). Las **reglas de negocio** de este documento siguen vigentes; equivalencias de nombres:
+>
+> | Antes (script.sql) | Ahora (Prisma) |
+> |---|---|
+> | `usuario` | `AppUser` (`app_user`) + `Worker` |
+> | `categoria`, `usuario_categoria`, `publicacion_categoria` | `GeneralCategory` / `SpecificCategory`, `WorkerCategory`, `PostCategory` |
+> | `publicacion` | `Post` |
+> | `postulacion` | `Application` |
+> | `historial_servicio` | `Service` (se crea al aceptar la postulación) |
+> | `resena` | `Review` |
+> | `transaccion`, `disputa`, `reporte`, `conversacion`, `mensaje` | `Transaction`, `Dispute`, `Report`, `Conversation`, `Message` |
+>
+> Las secciones "Cambios pendientes de propagar al código" y "Diagrama" quedaron desactualizadas: ese trabajo se resolvió con la migración a Prisma.
+
+Fuente de verdad original: `database/script.sql` (PostgreSQL). Este documento explica el *por qué* de cada decisión, no solo el *qué*.
 
 Última revisión: 2026-06-22, al retomar el proyecto tras ~1 año inactivo. El script anterior estaba desincronizado con el código (le faltaban tablas que el backend ya consultaba); este documento y el script fueron reconstruidos a partir de un script DBML que el equipo aportó, corrigiendo los puntos donde contradecía reglas de negocio ya validadas.
 

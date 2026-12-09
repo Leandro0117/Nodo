@@ -40,6 +40,11 @@ class AuthService {
       throw Exception('Usuario o contraseña incorrectos.');
     }
 
+    if (response.statusCode == 403) {
+      throw Exception(
+          'Tu cuenta no está activa en este momento. Escríbenos si crees que es un error.');
+    }
+
     throw Exception('Ocurrió un error al iniciar sesión. Intenta de nuevo.');
   }
 
@@ -61,7 +66,7 @@ class AuthService {
     if (tokenGuardado == nuevoToken) return;
 
     final response = await http.post(
-      Uri.parse(ApiConstants.saveToken),
+      Uri.parse(ApiConstants.token),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'userId': userId, 'token': nuevoToken}),
     );
@@ -75,8 +80,8 @@ class AuthService {
 
   Future<void> _deleteTokenFCM(String userId) async {
     await FirebaseMessaging.instance.deleteToken();
-    await http.put(
-      Uri.parse(ApiConstants.deleteToken),
+    await http.delete(
+      Uri.parse(ApiConstants.token),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'userId': userId}),
     );

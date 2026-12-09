@@ -1,5 +1,5 @@
 name: nodo
-description: "A new Flutter project."
+description: "Nodo: app de servicios que conecta clientes con trabajadores."
 # The following line prevents the package from being accidentally published to
 # pub.dev using `flutter pub publish`. This is preferred for private packages.
 publish_to: 'none' # Remove this line if you wish to publish to pub.dev
@@ -48,6 +48,7 @@ dependencies:
   # Use with the CupertinoIcons class for iOS style icons.
   cupertino_icons: ^1.0.8
   firebase_core: ^3.13.1
+  firebase_auth: ^5.5.4
   firebase_messaging: ^15.2.6
   firebase_in_app_messaging: ^0.8.1+6
   flutter_local_notifications: ^18.0.1
