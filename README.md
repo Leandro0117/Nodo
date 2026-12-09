@@ -1,45 +1,50 @@
 # nodo
 
-App de servicios: los clientes publican una necesidad (`Publicacion`) y los trabajadores se postulan (`Postulacion`) para realizarla. Una vez aceptado un trabajador, se genera un historial de servicio que termina en una reseña mutua.
+App de servicios: los clientes publican una necesidad (`Post`) y los trabajadores se postulan (`Application`) para realizarla. Al aceptar a un trabajador se crea un servicio (`Service`) que termina en una reseña mutua.
 
-Proyecto retomado en 2026-06 tras ~1 año inactivo — si algo en este README no coincide con el código, confía en el código y actualiza este archivo.
+Si algo en este README no coincide con el código, confía en el código y actualiza este archivo.
 
 ## Estructura del repo
 
 ```
 frontend/   App Flutter (clientes y trabajadores)
-backend/    API Node.js/Express
-database/   Esquema SQL (PostgreSQL)
+backend/    API Node.js/Express + Prisma (PostgreSQL)
 docs/       Documentación del proyecto
+images/     Capturas y diseños de pantallas
 ```
 
-Documentación más detallada:
-- [docs/database-schema.md](docs/database-schema.md) — esquema de base de datos y las reglas de negocio detrás de cada tabla.
+El esquema de la base de datos vive en [`backend/prisma/schema.prisma`](backend/prisma/schema.prisma) y sus cambios en [`backend/prisma/migrations/`](backend/prisma/migrations/). Las reglas de negocio detrás de las tablas están en [docs/database-schema.md](docs/database-schema.md).
+
+## Ramas
+
+- `main` — versión estable.
+- `develop` — integración. Los PR de features y fixes apuntan aquí.
+- `feat/…`, `fix/…`, `chore/…` — una rama por cambio, con commits convencionales (`feat(auth): …`, `fix(backend): …`).
 
 ## Backend
 
-Stack: Node.js (ESM) + Express + PostgreSQL (`pg`) + Redis (notificaciones) + Firebase Admin (push notifications y storage).
+Stack: Node.js (ESM) + Express + Prisma 7 sobre PostgreSQL + Redis (notificaciones) + Firebase Admin (push, Storage y verificación del SMS del registro).
 
 ### Configuración
 
 ```bash
 cd backend
 npm install
+cp .env.example .env               # y completa los valores
 ```
 
-Necesitas dos archivos locales, ninguno de los dos se versiona en git — pídeselos a alguien del equipo que ya los tenga:
+Las variables están explicadas en [`backend/.env.example`](backend/.env.example). Las credenciales de Firebase Admin pueden ir en `backend/serviceAccount.json` (plantilla en [`serviceAccount.example.json`](backend/serviceAccount.example.json)) o en la variable `FIREBASE_SERVICE_ACCOUNT`. Sin ellas el servidor arranca igual, pero sin push ni subida de imágenes.
 
-- **`backend/.env`** — variables de entorno:
+`.env` y `serviceAccount.json` **nunca** se versionan. Si ves credenciales reales en un diff de git, detente y avisa al equipo antes de hacer commit.
 
-  | Variable | Para qué |
-  |---|---|
-  | `PORT` | Puerto del servidor (default 3001) |
-  | `DATABASE_URL` | Connection string de PostgreSQL |
-  | `REDIS_USERNAME` / `REDIS_PASSWORD` / `REDIS_HOST` / `REDIS_PORT` | Conexión a Redis Cloud (usado para notificaciones) |
+### Base de datos
 
-- **`backend/serviceAccount.json`** — credenciales del Service Account de Firebase Admin (Project Settings → Service Accounts → Generate new private key, si necesitas generarlo de nuevo).
+```bash
+npx prisma migrate deploy   # aplica las migraciones
+npm run seed                # categorías y ubicaciones de prueba
+```
 
-Si alguna vez ves credenciales reales en un diff de git, deténte y avisa al equipo antes de hacer commit — ambos archivos deben quedar siempre fuera de tracking.
+Para cambiar el esquema: edita `schema.prisma` y corre `npx prisma migrate dev --name <descripcion>`.
 
 ### Correr
 
@@ -52,22 +57,19 @@ El servidor expone los endpoints bajo `/api` (ver `backend/routes/`).
 
 ## Frontend
 
-Stack: Flutter + Provider + Firebase (Storage, Messaging).
+Stack: Flutter + Provider + Firebase (Auth para el SMS, Storage, Messaging).
 
 ```bash
 cd frontend
+cp .env.template .env      # ajusta API_BASE_URL
 flutter pub get
 flutter run
 ```
 
-La URL del backend está hardcodeada en [`lib/core/constants/api_constants.dart`](frontend/lib/core/constants/api_constants.dart) (`baseUrl`) — hay que descomentar/ajustar la IP según dónde esté corriendo la API (local, emulador Android, o la URL en la nube) antes de probar.
+`API_BASE_URL` depende de dónde corra la API: `http://localhost:3001/api` en web o escritorio, `http://10.0.2.2:3001/api` en el emulador de Android, o la IP de tu máquina en un celular físico.
 
-## Base de datos
+## Pendientes conocidos
 
-El esquema vive en [`database/script.sql`](database/script.sql) (PostgreSQL). Para entender las decisiones detrás de cada tabla — qué es muchos-a-muchos, cuándo se crea cada registro, qué se descartó a propósito — ver [docs/database-schema.md](docs/database-schema.md).
-
-## Pendientes conocidos al retomar el proyecto
-
-- Rotar las credenciales de Firebase/PostgreSQL/Redis que estuvieron hardcodeadas en el código (ya movidas a variables de entorno, pero las claves viejas quedaron expuestas en el historial de git).
-- Propagar al backend/frontend los cambios de esquema documentados en `docs/database-schema.md` (categorías, `historial_servicio`, reseñas).
-- Mejorar la UI de "Mis postulaciones" del trabajador para mostrar el historial con estados claros (pendiente/rechazada/considerada), estilo LinkedIn.
+- Rotar las credenciales de Firebase, PostgreSQL y Redis que estuvieron hardcodeadas: ya se leen de variables de entorno, pero las claves viejas siguen en el historial de git.
+- La API todavía no tiene autenticación por token ni autorización por dueño del recurso.
+- El chat real y las reseñas están en la rama `localChangesK`, pendientes de integrar en `develop`.
