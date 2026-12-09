@@ -39,6 +39,13 @@ class UserProvider with ChangeNotifier {
     notifyListeners();
   }
 
+  /// La sesión venció o la cuenta dejó de estar activa: se olvida el usuario
+  /// sin llamar al backend (ya no aceptaría la sesión).
+  void clearSession() {
+    _user = null;
+    notifyListeners();
+  }
+
   void updateUsuario(User usuario) {
     _user = usuario;
     notifyListeners();

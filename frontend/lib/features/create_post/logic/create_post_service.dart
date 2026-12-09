@@ -1,4 +1,4 @@
-import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import 'dart:convert';
 import '../../../core/constants/api_constants.dart';
 import 'package:image_picker/image_picker.dart';
@@ -10,7 +10,7 @@ class CreatePostService {
   // Crear la publicación y devolver el ID
   Future<String?> createPost(
       Map<String, dynamic> postData) async {
-    final response = await http.post(
+    final response = await ApiClient.post(
       Uri.parse(ApiConstants.post()),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode(postData),
@@ -31,7 +31,7 @@ class CreatePostService {
 
   // Actualizar las URLs de las fotos
   Future<bool> updatePhotos(String postId, List<String> urls) async {
-    final response = await http.put(
+    final response = await ApiClient.put(
       Uri.parse(ApiConstants.post(postId)),
       headers: {"Content-Type": "application/json"},
       body: jsonEncode({"photos": urls}),
@@ -48,7 +48,7 @@ class CreatePostService {
   // después (p. ej. la subida de imágenes), así no queda una publicación
   // huérfana sin fotos.
   Future<void> deletePost(String postId) async {
-    await http.delete(Uri.parse(ApiConstants.post(postId)));
+    await ApiClient.delete(Uri.parse(ApiConstants.post(postId)));
   }
 
   // Trabaja con XFile (y no dart:io File) para que la subida funcione tanto

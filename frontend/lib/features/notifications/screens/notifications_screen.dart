@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import 'dart:convert';
 import 'package:nodo/core/theme/app_theme.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
@@ -41,7 +41,7 @@ class _NotificationsScreenState extends State<NotificationsScreen> {
 
   Future<List<dynamic>> _fetchNotifications() async {
     final userProvider = Provider.of<UserProvider>(context, listen: false);
-    final response = await http.get(
+    final response = await ApiClient.get(
       Uri.parse(
           ApiConstants.notificationsByUserId(userProvider.user?.id ?? '')),
     );

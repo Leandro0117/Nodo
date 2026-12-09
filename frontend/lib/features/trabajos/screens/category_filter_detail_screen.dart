@@ -1,5 +1,5 @@
 import 'package:flutter/material.dart';
-import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import 'dart:convert';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:nodo/core/constants/api_constants.dart';
@@ -30,7 +30,7 @@ class _CategoryFilterDetailScreenState
 
   Future<void> _fetchCategorias() async {
     try {
-      final response = await http.get(
+      final response = await ApiClient.get(
         Uri.parse(ApiConstants.specificCategories),
         headers: {'Content-Type': 'application/json'},
       );

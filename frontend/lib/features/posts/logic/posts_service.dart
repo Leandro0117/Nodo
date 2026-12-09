@@ -1,4 +1,4 @@
-import 'package:http/http.dart' as http;
+import 'package:nodo/core/services/api_client.dart';
 import 'dart:convert';
 import '../../../core/constants/api_constants.dart';
 import '../../../shared/providers/user_provider.dart';
@@ -10,7 +10,7 @@ class PostsService {
 
   Future<List<dynamic>> getPostsByUserId() async {
     final userId = userProvider.user!.id;
-    final response = await http.get(
+    final response = await ApiClient.get(
       Uri.parse(ApiConstants.postsByUserId(userId)),
     );
 
@@ -30,14 +30,14 @@ class PostsService {
   }
 
   Future<bool> deletePost(String postId) async {
-    final response = await http.delete(
+    final response = await ApiClient.delete(
       Uri.parse(ApiConstants.post(postId)),
     );
     return response.statusCode == 200;
   }
 
   Future<bool> finishJob(String postId) async {
-    final response = await http.put(
+    final response = await ApiClient.put(
       Uri.parse(ApiConstants.finishJob),
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode({'postId': postId}),
@@ -49,7 +49,7 @@ class PostsService {
       String postId, Map<String, dynamic> data) async {
     final url = Uri.parse(ApiConstants.post(postId));
 
-    final response = await http.put(
+    final response = await ApiClient.put(
       url,
       headers: {'Content-Type': 'application/json'},
       body: jsonEncode(data),
