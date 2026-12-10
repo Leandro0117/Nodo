@@ -35,34 +35,68 @@ export function signSessionToken(user) {
  * Con cualquiera de los dos códigos la app cierra la sesión y vuelve al login;
  * otros 401/403 (contraseña incorrecta, sin permiso) no la cierran.
  */
-export async function requireAuth(req, res, next) {
-  const header = req.headers.authorization ?? "";
-  const [scheme, token] = header.split(" ");
-  if (scheme !== "Bearer" || !token) {
-    return res.status(401).json({ message: "Authentication required.", code: "SESSION_INVALID" });
-  }
+/**
+ * Valida un token de sesión. Devuelve { user: { id, isWorker } } o
+ * { error: { status, body } } con la respuesta que corresponde. Lo usan
+ * requireAuth (HTTP) y el WebSocket del chat.
+ */
+export async function authenticateToken(token) {
+  const invalid = {
+    error: { status: 401, body: { message: "Invalid or expired session.", code: "SESSION_INVALID" } },
+  };
+  if (!token) return invalid;
 
   let payload;
   try {
     payload = jwt.verify(token, SECRET);
   } catch {
-    return res.status(401).json({ message: "Invalid or expired session.", code: "SESSION_INVALID" });
+    return invalid;
+  }
+
+  const user = await prisma.appUser.findUnique({
+    where: { id: payload.sub },
+    select: { id: true, status: true, tokenVersion: true, worker: { select: { userId: true } } },
+  });
+
+  if (!user || user.tokenVersion !== payload.ver) return invalid;
+  if (user.status !== "active") {
+    return {
+      error: {
+        status: 403,
+        body: { message: "Account is not active.", code: "ACCOUNT_INACTIVE", status: user.status },
+      },
+    };
+  }
+
+  return { user: { id: user.id, isWorker: Boolean(user.worker) } };
+}
+
+/** Lee el token de "Authorization: Bearer <token>". */
+export function bearerToken(headers) {
+  const [scheme, token] = (headers.authorization ?? "").split(" ");
+  return scheme === "Bearer" && token ? token : null;
+}
+
+/**
+ * Exige una sesión válida de una cuenta activa. Deja el usuario en req.user
+ * ({ id, isWorker }) para que las rutas decidan con él, nunca con un id que
+ * venga en el body o en la URL.
+ *
+ * 401 SESSION_INVALID  = no hay sesión o ya no sirve.
+ * 403 ACCOUNT_INACTIVE = la sesión es válida pero la cuenta no está activa.
+ * Con cualquiera de los dos códigos la app cierra la sesión y vuelve al login;
+ * otros 401/403 (contraseña incorrecta, sin permiso) no la cierran.
+ */
+export async function requireAuth(req, res, next) {
+  const token = bearerToken(req.headers);
+  if (!token) {
+    return res.status(401).json({ message: "Authentication required.", code: "SESSION_INVALID" });
   }
 
   try {
-    const user = await prisma.appUser.findUnique({
-      where: { id: payload.sub },
-      select: { id: true, status: true, tokenVersion: true, worker: { select: { userId: true } } },
-    });
-
-    if (!user || user.tokenVersion !== payload.ver) {
-      return res.status(401).json({ message: "Invalid or expired session.", code: "SESSION_INVALID" });
-    }
-    if (user.status !== "active") {
-      return res.status(403).json({ message: "Account is not active.", code: "ACCOUNT_INACTIVE", status: user.status });
-    }
-
-    req.user = { id: user.id, isWorker: Boolean(user.worker) };
+    const { user, error } = await authenticateToken(token);
+    if (error) return res.status(error.status).json(error.body);
+    req.user = user;
     next();
   } catch (error) {
     console.error("Error checking session:", error);

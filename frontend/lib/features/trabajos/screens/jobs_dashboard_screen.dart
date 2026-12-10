@@ -7,7 +7,6 @@ import 'package:nodo/features/posts/utils/post_format_utils.dart';
 import 'package:nodo/features/trabajos/logic/job_filter.dart';
 import 'package:nodo/features/trabajos/logic/job_service.dart';
 import 'package:nodo/features/trabajos/widgets/joblist.dart';
-import 'package:nodo/features/trabajos/widgets/postulacion_list.dart';
 import 'package:nodo/shared/providers/user_provider.dart';
 import 'package:provider/provider.dart';
 
@@ -30,9 +29,9 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
   JobFilter _filter = const JobFilter();
 
   static const _tabs = [
-    (label: 'Disponibles', icon: Icons.search_rounded),
-    (label: 'Postulaciones', icon: Icons.send_outlined),
-    (label: 'Mis trabajos', icon: Icons.construction_outlined),
+    (label: 'Explorar',  icon: Icons.search_rounded),
+    (label: 'Activos',   icon: Icons.bolt_rounded),
+    (label: 'Historial', icon: Icons.history_rounded),
   ];
 
   @override
@@ -51,8 +50,7 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
         Provider.of<UserProvider>(context, listen: false).user?.id;
     if (currentId == null) return;
     try {
-      final publicaciones =
-          await JobService.fetchPostsForWorker(currentId);
+      final publicaciones = await JobService.fetchPostsForWorker(currentId);
       final nombres = await JobService.fetchClientNames(publicaciones);
       if (!mounted) return;
       setState(() {
@@ -70,15 +68,27 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
   }
 
   Future<void> _loadPostulaciones() async {
-    final userProvider = Provider.of<UserProvider>(context, listen: false);
-    final currentId = userProvider.user?.id;
+    final currentId =
+        Provider.of<UserProvider>(context, listen: false).user?.id;
     if (currentId == null) return;
     try {
       final postulaciones =
           await JobService.fetchApplicationsByUser(currentId);
       if (!mounted) return;
+      final extraNames = <String, String>{};
+      for (final p in postulaciones) {
+        final post = p['post'] as Map?;
+        if (post != null) {
+          final clientId = post['clientId']?.toString();
+          final firstName = post['clientName'] as String?;
+          if (clientId != null && firstName != null) {
+            extraNames[clientId] = firstName;
+          }
+        }
+      }
       setState(() {
         _postulaciones = postulaciones;
+        _nombresClientes = {...extraNames, ..._nombresClientes};
         _isLoadingPostulaciones = false;
       });
     } catch (e) {
@@ -90,23 +100,21 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
     }
   }
 
+  // ── Filtros ───────────────────────────────────────────────────────────────
+
   List<dynamic> _applyFilter(List<dynamic> posts) {
     if (!_filter.isActive) return posts;
     return posts.where((pub) {
-      // Categoría
       if (_filter.categoryIds.isNotEmpty) {
         final cats = (pub['categories'] as List?) ?? [];
-        final ids = cats
-            .map((c) => c['specificCategoryId'].toString())
-            .toSet();
+        final ids =
+            cats.map((c) => c['specificCategoryId'].toString()).toSet();
         if (!_filter.categoryIds.any((id) => ids.contains(id))) return false;
       }
-      // Ubicación
       if (_filter.location != null) {
         final loc = (pub['location'] ?? '').toString().toLowerCase();
         if (!loc.contains(_filter.location!.toLowerCase())) return false;
       }
-      // Precio
       final budget = (pub['budget'] as num?)?.toDouble() ?? 0;
       if (_filter.minPrice != null && budget < _filter.minPrice!) return false;
       if (_filter.maxPrice != null &&
@@ -114,7 +122,6 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
           budget > _filter.maxPrice!) {
         return false;
       }
-      // Tiempo de publicación
       if (_filter.timeFilter != null) {
         final postDate = DateTime.tryParse(pub['postDate'] ?? '');
         if (postDate != null) {
@@ -132,13 +139,12 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
           }
         }
       }
-      // Fecha límite
       if (_filter.dateRange != null) {
         final deadline = DateTime.tryParse(pub['deadline'] ?? '');
         if (deadline == null) return false;
         if (deadline.isBefore(_filter.dateRange!.start)) return false;
         if (deadline.isAfter(
-            _filter.dateRange!.end.add(const Duration(days: 1)))) {
+              _filter.dateRange!.end.add(const Duration(days: 1)))) {
           return false;
         }
       }
@@ -149,28 +155,34 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
   bool _isSameDay(DateTime a, DateTime b) =>
       a.year == b.year && a.month == b.month && a.day == b.day;
 
-  void _mostrarDetalleTrabajo(dynamic publicacion, String nombreCliente,
-      Map<String, dynamic>? postulacion, bool desdePostulaciones) {
-    final categories = (publicacion['categories'] as List?) ?? [];
+  // ── Navegación ────────────────────────────────────────────────────────────
+
+  void _mostrarDetalleTrabajo(
+    dynamic pub,
+    String nombreCliente,
+    Map<String, dynamic>? postulacion,
+    bool desdePostulaciones,
+  ) {
+    final categories = (pub['categories'] as List?) ?? [];
     final firstCategoryId = categories.isNotEmpty
-        ? categories[0]['specificCategoryId'].toString()
+        ? (categories[0]['specificCategoryId']?.toString() ?? '')
         : '';
 
     Navigator.push(
       context,
       MaterialPageRoute(
-        builder: (_) => JobDetailScreen(
+        builder: (context) => JobDetailScreen(
           job: {
-            "id": publicacion['id'],
-            "title": publicacion['title'],
-            "description": publicacion['description'],
-            "price": "\$${formatBudget(publicacion['budget'])}",
-            "location": "${publicacion['location']}",
+            "id": pub['id'],
+            "title": pub['title'],
+            "description": pub['description'],
+            "price": "\$${formatBudget(pub['budget'])}",
+            "location": "${pub['location']}",
             "user": "Nombre del cliente: $nombreCliente",
             "time":
-                "${JobService.formatTimeAgo(publicacion['postDate'])} · ${publicacion['status']}",
+                "${JobService.formatTimeAgo(pub['postDate'] ?? '')} · ${pub['status'] ?? ''}",
             "image": JobService.getIconForCategory(firstCategoryId),
-            "images": _parseImages(publicacion['photos']),
+            "images": _parseImages(pub['photos']),
           },
           postulacion: postulacion,
           desdePostulaciones: desdePostulaciones,
@@ -180,23 +192,21 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
     );
   }
 
-  void _mostrarDetalleDesdePostulacion(dynamic publicacion, String _) {
-    final idCliente = publicacion['clientId'];
-    final postulacion = _postulaciones.firstWhere(
-      (p) => p['postId'] == publicacion['id'],
-      orElse: () => null,
-    );
-    final nombreCliente =
-        _nombresClientes[idCliente.toString()] ?? 'Cliente';
-    _mostrarDetalleTrabajo(publicacion, nombreCliente, postulacion, true);
-  }
-
   List<String> _parseImages(dynamic photos) {
     if (photos is List && photos.isNotEmpty) {
-      return photos.map((url) => url.toString()).toList();
+      return photos
+          .map<String>((e) {
+            if (e is String) return e;
+            if (e is Map) return (e['url'] as String?) ?? '';
+            return '';
+          })
+          .where((url) => url.isNotEmpty)
+          .toList();
     }
-    return ['assets/images/diomedes_joven.jpg'];
+    return [];
   }
+
+  // ── Build ─────────────────────────────────────────────────────────────────
 
   @override
   Widget build(BuildContext context) {
@@ -204,16 +214,22 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
         .where((pub) => !_postulaciones.any((p) => p['postId'] == pub['id']))
         .toList();
     final disponiblesCount = _applyFilter(disponiblesRaw).length;
-    // Salen de las mismas listas que se muestran, sin contar las que ya no
-    // están disponibles: así el número siempre coincide con lo que se ve.
-    final postulacionesCount =
-        _contarDisponibles(_postulacionItems((s) => !_esTrabajo(s)));
-    final misTrabajosCount = _contarDisponibles(_postulacionItems(_esTrabajo));
-    final counts = [disponiblesCount, postulacionesCount, misTrabajosCount];
+
+    final activosCount = _postulaciones.where((p) {
+      if (p['status'] == 'pending') return true;
+      if (p['status'] == 'accepted' &&
+          p['service']?['status'] != 'completed' &&
+          p['service']?['status'] != 'cancelled') {
+        return true;
+      }
+      return false;
+    }).length;
+
+    final counts = [disponiblesCount, activosCount, 0];
 
     return Scaffold(
-      backgroundColor: Color.alphaBlend(
-          AppColors.blue.withValues(alpha: 0.03), Colors.white),
+      backgroundColor:
+          Color.alphaBlend(AppColors.blue.withValues(alpha: 0.03), Colors.white),
       body: Column(
         children: [
           _buildHeader(context),
@@ -259,14 +275,12 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
                 icon: Icon(Icons.filter_alt_outlined,
                     color: AppColors.white, size: 22.r),
                 onPressed: () async {
-                  final result =
-                      await showModalBottomSheet<JobFilter>(
+                  final result = await showModalBottomSheet<JobFilter>(
                     context: context,
                     isScrollControlled: true,
                     backgroundColor: Colors.transparent,
-                    builder: (_) => CategoryFilterScreen(
-                      initialFilter: _filter,
-                    ),
+                    builder: (_) =>
+                        CategoryFilterScreen(initialFilter: _filter),
                   );
                   if (result != null && mounted) {
                     setState(() => _filter = result);
@@ -349,7 +363,7 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
                               ? AppColors.white
                               : AppColors.blue.withValues(alpha: 0.5),
                         ),
-                        if (count > 0)
+                        if (count > 0 && i != 0)
                           Positioned(
                             top: -4,
                             right: -8,
@@ -404,18 +418,20 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
     return IndexedStack(
       index: _selectedTab,
       children: [
-        _buildJobList(),
-        _buildPostulacionesList(),
-        _buildMisTrabajosList(),
+        _buildExplorarList(),
+        _buildActivosList(),
+        _buildHistorialList(),
       ],
     );
   }
 
-  Widget _buildJobList() {
+  // ── Tab: Explorar ─────────────────────────────────────────────────────────
+
+  Widget _buildExplorarList() {
     final disponibles = _applyFilter(
       _publicaciones
-          .where((pub) =>
-              !_postulaciones.any((p) => p['postId'] == pub['id']))
+          .where(
+              (pub) => !_postulaciones.any((p) => p['postId'] == pub['id']))
           .toList(),
     );
 
@@ -433,8 +449,8 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
                           ? 'Sin resultados'
                           : 'Sin trabajos disponibles',
                       _filter.isActive
-                          ? 'Ningún trabajo coincide con los filtros aplicados. Prueba ajustándolos.'
-                          : 'No hay solicitudes publicadas en este momento. Vuelve más tarde.',
+                          ? 'Ningún trabajo coincide con los filtros. Prueba ajustándolos.'
+                          : 'No hay solicitudes publicadas en este momento.',
                     )
                   : JobList(
                       publicaciones: disponibles,
@@ -445,58 +461,19 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
     );
   }
 
-  static bool _esTrabajo(String status) =>
-      status == 'accepted' || status == 'finished';
+  // ── Tab: Activos ──────────────────────────────────────────────────────────
 
-  static bool _disponible(Map<String, dynamic> item) =>
-      item['pub']['available'] != false;
-
-  static int _contarDisponibles(List<Map<String, dynamic>> items) =>
-      items.where(_disponible).length;
-
-  /// Cada postulación trae su publicación en `post`. No se buscan en
-  /// `_publicaciones`: ese feed solo tiene los rubros actuales del trabajador
-  /// y las publicaciones de cuentas activas, y lo que no aparece ahí se perdía.
-  /// Las que ya no están disponibles van al final.
-  List<Map<String, dynamic>> _postulacionItems(
-      bool Function(String status) incluir) {
-    final items = _postulaciones
-        .where((p) =>
-            p['post'] != null && incluir(p['status']?.toString() ?? ''))
-        .map((p) => <String, dynamic>{'pub': p['post'], 'postulacion': p})
+  Widget _buildActivosList() {
+    final pendientes = _postulaciones
+        .where((p) => p['status'] == 'pending')
         .toList();
-    final disponibles = items.where(_disponible);
-    final noDisponibles = items.where((i) => !_disponible(i));
-    return [...disponibles, ...noDisponibles];
-  }
 
-  Widget _buildPostulacionesList() {
-    final items = _postulacionItems((s) => !_esTrabajo(s));
-
-    return RefreshIndicator(
-      onRefresh: _loadPostulaciones,
-      color: AppColors.orange,
-      child: _isLoadingPostulaciones
-          ? const Center(child: CircularProgressIndicator())
-          : _errorMessagePostulaciones.isNotEmpty
-              ? _errorState(_errorMessagePostulaciones)
-              : items.isEmpty
-                  ? _emptyState(
-                      Icons.send_outlined,
-                      'Aún no te has postulado',
-                      'Explora los trabajos disponibles y postúlate para comenzar.',
-                    )
-                  : PostulacionList(
-                      items: items,
-                      onVerDetalles: (pub, postulacion, nombre) =>
-                          _mostrarDetalleTrabajo(
-                              pub, nombre, postulacion, true),
-                    ),
-    );
-  }
-
-  Widget _buildMisTrabajosList() {
-    final items = _postulacionItems(_esTrabajo);
+    final enCurso = _postulaciones
+        .where((p) =>
+            p['status'] == 'accepted' &&
+            p['service']?['status'] != 'completed' &&
+            p['service']?['status'] != 'cancelled')
+        .toList();
 
     return RefreshIndicator(
       onRefresh: _loadAllData,
@@ -505,20 +482,227 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
           ? const Center(child: CircularProgressIndicator())
           : _errorMessagePostulaciones.isNotEmpty
               ? _errorState(_errorMessagePostulaciones)
-              : items.isEmpty
+              : (pendientes.isEmpty && enCurso.isEmpty)
                   ? _emptyState(
-                      Icons.construction_outlined,
-                      'Sin trabajos asignados',
-                      'Cuando un cliente te acepte, el trabajo aparecerá aquí.',
+                      Icons.bolt_outlined,
+                      'Sin actividad',
+                      'Tus postulaciones y trabajos activos aparecerán aquí.',
                     )
-                  : PostulacionList(
-                      items: items,
-                      onVerDetalles: (pub, postulacion, nombre) =>
-                          _mostrarDetalleTrabajo(
-                              pub, nombre, postulacion, true),
+                  : ListView(
+                      padding: EdgeInsets.all(16.r),
+                      children: [
+                        if (pendientes.isNotEmpty) ...[
+                          _buildSectionLabel('Esperando respuesta'),
+                          ...pendientes.map(
+                              (p) => _buildStatusRow(p, _RowTipo.pending)),
+                        ],
+                        if (enCurso.isNotEmpty) ...[
+                          _buildSectionLabel('En progreso'),
+                          ...enCurso.map(
+                              (p) => _buildStatusRow(p, _RowTipo.inProgress)),
+                        ],
+                      ],
                     ),
     );
   }
+
+  // ── Tab: Historial ────────────────────────────────────────────────────────
+
+  Widget _buildHistorialList() {
+    final completados = _postulaciones
+        .where((p) =>
+            p['status'] == 'accepted' &&
+            p['service']?['status'] == 'completed')
+        .toList();
+
+    final rechazados = _postulaciones
+        .where((p) =>
+            p['status'] == 'rejected' || p['status'] == 'withdrawn')
+        .toList();
+
+    return RefreshIndicator(
+      onRefresh: _loadAllData,
+      color: AppColors.orange,
+      child: _isLoadingPostulaciones
+          ? const Center(child: CircularProgressIndicator())
+          : _errorMessagePostulaciones.isNotEmpty
+              ? _errorState(_errorMessagePostulaciones)
+              : (completados.isEmpty && rechazados.isEmpty)
+                  ? _emptyState(
+                      Icons.history_rounded,
+                      'Sin historial',
+                      'Los trabajos completados y rechazados aparecerán aquí.',
+                    )
+                  : ListView(
+                      padding: EdgeInsets.all(16.r),
+                      children: [
+                        if (completados.isNotEmpty) ...[
+                          _buildSectionLabel('Completados'),
+                          ...completados.map(
+                              (p) => _buildStatusRow(p, _RowTipo.completed)),
+                        ],
+                        if (rechazados.isNotEmpty) ...[
+                          _buildSectionLabel('Rechazados'),
+                          ...rechazados.map(
+                              (p) => _buildStatusRow(p, _RowTipo.rejected)),
+                        ],
+                      ],
+                    ),
+    );
+  }
+
+  // ── Status row ────────────────────────────────────────────────────────────
+
+  Widget _buildSectionLabel(String label) {
+    return Padding(
+      padding: EdgeInsets.only(top: 4.h, bottom: 8.h),
+      child: Text(
+        label,
+        style: AppTypography.caption.copyWith(
+          color: AppColors.slateGrey,
+          fontFamily: 'GothamMedium',
+        ),
+      ),
+    );
+  }
+
+  Widget _buildStatusRow(dynamic p, _RowTipo tipo) {
+    // Cada postulación trae su publicación en `post` (no se busca en
+    // `_publicaciones`: ese feed solo tiene los rubros actuales del trabajador
+    // y las publicaciones de cuentas activas). Si el dueño ya no está activo
+    // llega con available = false y no hay detalle que abrir.
+    final pub = p['post'];
+    if (pub == null) return const SizedBox.shrink();
+    final disponible = pub['available'] != false;
+
+    final nombre = pub['clientName']?.toString() ??
+        _nombresClientes[pub['clientId']?.toString() ?? ''] ??
+        'Cliente';
+    final titulo = (pub['title'] ?? 'Sin título') as String;
+    final tiempo = JobService.formatTimeAgo(pub['postDate'] ?? '');
+
+    final IconData rowIcon;
+    final Color iconBg;
+    final Color iconColor;
+    final String pillLabel;
+    final Color pillBg;
+    final Color pillText;
+
+    switch (tipo) {
+      case _RowTipo.pending:
+        rowIcon = Icons.send_outlined;
+        iconBg = AppColors.orange.withValues(alpha: 0.10);
+        iconColor = AppColors.orange;
+        pillLabel = 'Pendiente';
+        pillBg = AppColors.orange.withValues(alpha: 0.11);
+        pillText = AppColors.orange;
+        break;
+      case _RowTipo.inProgress:
+        rowIcon = Icons.construction_outlined;
+        iconBg = AppColors.blue.withValues(alpha: 0.08);
+        iconColor = AppColors.blue;
+        pillLabel = 'En curso';
+        pillBg = AppColors.blue.withValues(alpha: 0.09);
+        pillText = AppColors.blue;
+        break;
+      case _RowTipo.completed:
+        rowIcon = Icons.check_circle_outline_rounded;
+        iconBg = AppColors.success.withValues(alpha: 0.09);
+        iconColor = AppColors.success;
+        pillLabel = 'Completado';
+        pillBg = AppColors.success.withValues(alpha: 0.10);
+        pillText = AppColors.success;
+        break;
+      case _RowTipo.rejected:
+        rowIcon = Icons.cancel_outlined;
+        iconBg = AppColors.error.withValues(alpha: 0.08);
+        iconColor = AppColors.error;
+        pillLabel = 'Rechazado';
+        pillBg = AppColors.error.withValues(alpha: 0.08);
+        pillText = AppColors.error;
+        break;
+    }
+
+    return GestureDetector(
+      onTap: disponible
+          ? () => _mostrarDetalleTrabajo(
+                pub,
+                nombre,
+                p as Map<String, dynamic>?,
+                true,
+              )
+          : null,
+      child: Opacity(
+        opacity: disponible ? 1 : 0.6,
+        child: Container(
+        margin: EdgeInsets.only(bottom: 8.h),
+        padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 12.h),
+        decoration: BoxDecoration(
+          color: AppColors.white,
+          borderRadius: BorderRadius.circular(12),
+          border:
+              Border.all(color: AppColors.blue.withValues(alpha: 0.08)),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 40.r,
+              height: 40.r,
+              alignment: Alignment.center,
+              decoration: BoxDecoration(
+                color: iconBg,
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Icon(rowIcon, size: 18.sp, color: iconColor),
+            ),
+            SizedBox(width: 12.w),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    titulo,
+                    style: AppTypography.body.copyWith(color: AppColors.blue),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                  SizedBox(height: 2.h),
+                  Text(
+                    disponible
+                        ? '$nombre · $tiempo'
+                        : 'Publicación ya no disponible',
+                    style: AppTypography.caption
+                        .copyWith(color: AppColors.slateGrey),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              ),
+            ),
+            SizedBox(width: 8.w),
+            Container(
+              padding:
+                  EdgeInsets.symmetric(horizontal: 8.w, vertical: 3.h),
+              decoration: BoxDecoration(
+                color: pillBg,
+                borderRadius: BorderRadius.circular(20),
+              ),
+              child: Text(
+                pillLabel,
+                style: AppTypography.caption.copyWith(
+                  color: pillText,
+                  fontFamily: 'GothamMedium',
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+      ),
+    );
+  }
+
+  // ── Estados vacíos / error ────────────────────────────────────────────────
 
   Widget _emptyState(IconData icon, String title, String description) {
     return ListView(
@@ -542,8 +726,8 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
                 ),
                 SizedBox(height: 20.h),
                 Text(title,
-                    style: AppTypography.subtitle
-                        .copyWith(color: AppColors.blue.withValues(alpha: 0.7)),
+                    style: AppTypography.subtitle.copyWith(
+                        color: AppColors.blue.withValues(alpha: 0.7)),
                     textAlign: TextAlign.center),
                 SizedBox(height: 10.h),
                 Text(description,
@@ -572,8 +756,8 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
                     size: 48.r, color: AppColors.slateGrey),
                 SizedBox(height: 12.h),
                 Text(message,
-                    style: AppTypography.body
-                        .copyWith(color: AppColors.slateGrey),
+                    style:
+                        AppTypography.body.copyWith(color: AppColors.slateGrey),
                     textAlign: TextAlign.center),
               ],
             ),
@@ -583,3 +767,5 @@ class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
     );
   }
 }
+
+enum _RowTipo { pending, inProgress, completed, rejected }

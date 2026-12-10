@@ -63,6 +63,20 @@ El servidor expone los endpoints bajo `/api` (ver `backend/routes/`).
 - Cambiar la contraseña (por `resetPassword`, que exige el código SMS del celular de la cuenta) o desactivar la cuenta invalida todas las sesiones abiertas.
 - Si la sesión ya no sirve, la API responde `401` con `code: "SESSION_INVALID"` (o `403` con `code: "ACCOUNT_INACTIVE"`) y la app vuelve al login.
 
+### Flujo de un trabajo
+
+1. El cliente publica; los trabajadores se postulan. Cada postulación tiene su chat con el dueño de la publicación (`GET /api/conversationByApplicationId/:applicationId`).
+2. El cliente acepta una postulación: las demás pendientes quedan rechazadas y se crea el servicio.
+3. El trabajo se cierra cuando **las dos partes** confirman con `PUT /api/finishJob`, en cualquier orden (el trabajador manda `applicationId`, el cliente `postId`).
+4. Con el servicio completado, cada parte califica a la otra una vez (`POST /api/review`). El chat queda de solo lectura.
+
+### Chat en tiempo real
+
+- WebSocket en `ws(s)://<host>/chat?conversationId=<id>` con el mismo header `Authorization: Bearer <token>` de la API.
+- Solo se conectan el trabajador y el dueño de la publicación. El remitente de cada mensaje es siempre el usuario de la sesión.
+- Se puede escribir mientras la postulación esté pendiente o aceptada y la publicación no esté cerrada; después el historial es de solo lectura (`canWrite: false`).
+- Si el servidor rechaza la conexión la cierra con un código `4400`, `4401` (sesión inválida), `4403` (sin permiso) o `4404`; la app no reintenta con esos códigos.
+
 ## Frontend
 
 Stack: Flutter + Provider + Firebase (Auth para el SMS, Storage, Messaging).
@@ -81,4 +95,5 @@ flutter run
 - Rotar las credenciales de Firebase, PostgreSQL y Redis que estuvieron hardcodeadas: ya se leen de variables de entorno, pero las claves viejas siguen en el historial de git.
 - Las fotos de las publicaciones se suben directo a Firebase Storage desde la app, sin sesión de Firebase: revisar que las reglas de Storage no permitan escribir a cualquiera.
 - Cambiar el celular desde el perfil está deshabilitado hasta que exista la verificación del número nuevo por SMS.
-- El chat real y las reseñas están en la rama `localChangesK`, pendientes de integrar en `develop`.
+- El chat vive en un solo proceso (las salas están en memoria): si el backend llega a correr con más de una instancia, hay que repartir los mensajes entre ellas (por ejemplo con Redis pub/sub).
+- Un trabajo aceptado todavía no se puede cancelar.
