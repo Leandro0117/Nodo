@@ -103,6 +103,7 @@ export const getApplicationsByUserId = async (req, res) => {
     const applications = await prisma.application.findMany({
       where: { workerId: req.params.id },
       include: {
+        service: true,
         post: {
           include: { ...postInclude, client: { select: { firstName: true, status: true } } },
         },
@@ -159,6 +160,7 @@ export const getApplicationsByPostId = async (req, res) => {
             workerCategories: { include: { generalCategory: true } },
           },
         },
+        service: true,
       },
     });
 

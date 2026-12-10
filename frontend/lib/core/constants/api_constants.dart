@@ -3,6 +3,16 @@ import 'package:flutter_dotenv/flutter_dotenv.dart';
 class ApiConstants {
   static String get baseUrl => dotenv.env['API_BASE_URL']!;
 
+  /// Converts the HTTP base URL to its WebSocket equivalent.
+  /// e.g. http://10.0.2.2:3001/api → ws://10.0.2.2:3001
+  static String get _wsBase => baseUrl
+      .replaceFirst('https://', 'wss://')
+      .replaceFirst('http://', 'ws://')
+      .replaceAll(RegExp(r'/api/?$'), '');
+
+  static String chatWsUrl(String conversationId) =>
+      '$_wsBase/chat?conversationId=$conversationId';
+
   // Auth
   static String get login => "$baseUrl/login";
   static String get resetPassword => "$baseUrl/resetPassword";
@@ -58,6 +68,20 @@ class ApiConstants {
 
   // Reportes
   static String get report => "$baseUrl/report";
+
+  // Chat (el WebSocket en tiempo real está en chatWsUrl)
+  static String conversationByApplicationId(String applicationId) =>
+      "$baseUrl/conversationByApplicationId/$applicationId";
+  static String messages(String conversationId) =>
+      "$baseUrl/messages/$conversationId";
+  static String get message => "$baseUrl/message";
+
+  // Reseñas
+  static String get review => "$baseUrl/review";
+  static String ratingsByUserId(String userId) =>
+      "$baseUrl/ratingsByUserId/$userId";
+  // La reseña que el usuario de la sesión dejó en ese servicio.
+  static String myReview(String serviceId) => "$baseUrl/myReview/$serviceId";
 
   // Almacenamiento
   static String generateUploadUrl(String fileName, String contentType) =>

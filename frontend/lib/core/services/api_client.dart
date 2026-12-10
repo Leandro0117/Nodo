@@ -22,6 +22,19 @@ class ApiClient {
 
   static bool get hasSession => _token != null;
 
+  /// Headers de sesión para conexiones que no pasan por `http`, como el
+  /// WebSocket del chat.
+  static Map<String, String> get authHeaders =>
+      _token == null ? {} : {'Authorization': 'Bearer $_token'};
+
+  /// Para el WebSocket del chat: el servidor cerró porque la sesión ya no
+  /// sirve. Hace lo mismo que una respuesta SESSION_INVALID de la API.
+  static void notifySessionExpired() {
+    if (_token == null) return;
+    clearSession();
+    onSessionExpired?.call();
+  }
+
   static void setToken(String? token) => _token = token;
 
   static void clearSession() => _token = null;

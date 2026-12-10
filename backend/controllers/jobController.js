@@ -1,6 +1,30 @@
 import { prisma } from "../database/prisma.js";
 import { saveNotification } from "../services/notificationService.js";
 
+/**
+ * Cierra el servicio y la publicación si ambas partes ya confirmaron.
+ * El updateMany condicional hace que solo una petición lo cierre aunque las
+ * dos confirmaciones lleguen al mismo tiempo. Devuelve true si esta lo cerró.
+ */
+async function completeIfBothConfirmed(serviceId, postId) {
+  return prisma.$transaction(async (tx) => {
+    const { count } = await tx.service.updateMany({
+      where: {
+        id: serviceId,
+        status: "in_progress",
+        workerCompletionRequest: true,
+        clientCompletionRequest: true,
+      },
+      data: { status: "completed", endDate: new Date() },
+    });
+    if (count === 0) return false;
+    await tx.post.update({ where: { id: postId }, data: { status: "finished" } });
+    return true;
+  });
+}
+
+// El trabajo se cierra cuando confirman las dos partes, en cualquier orden:
+// el trabajador manda { applicationId } y el cliente (dueño) manda { postId }.
 export const finishJob = async (req, res) => {
   const { postId, applicationId } = req.body;
 
@@ -9,54 +33,14 @@ export const finishJob = async (req, res) => {
   }
 
   try {
-    // The client confirms the job is done: closes the service and the post.
-    if (postId) {
-      const post = await prisma.post.findUnique({ where: { id: postId }, select: { clientId: true } });
-      if (!post) {
-        return res.status(404).json({ message: "Post not found." });
-      }
-      if (post.clientId !== req.user.id) {
-        return res.status(403).json({ message: "Only the owner of the post can confirm the job is finished." });
-      }
+    let application;
+    let asWorker;
 
-      const application = await prisma.application.findFirst({
-        where: { postId, status: "accepted" },
-        include: { service: true },
-      });
-
-      if (!application?.service) {
-        return res.status(404).json({ message: "No active service found for this post." });
-      }
-
-      await prisma.$transaction([
-        prisma.service.update({
-          where: { id: application.service.id },
-          data: { status: "completed", endDate: new Date() },
-        }),
-        prisma.post.update({
-          where: { id: postId },
-          data: { status: "finished" },
-        }),
-      ]);
-
-      await saveNotification(
-        application.workerId,
-        "job_completed",
-        "Job finished",
-        "Your job has been successfully finished. Don't forget to leave a review!",
-        {}
-      );
-
-      return res.status(200).json({ message: "Post and service finished." });
-    }
-
-    // The worker marks the job as done: the client is asked to confirm.
     if (applicationId) {
-      const application = await prisma.application.findUnique({
+      application = await prisma.application.findUnique({
         where: { id: applicationId },
-        include: { post: true },
+        include: { post: true, service: true },
       });
-
       if (!application) {
         return res.status(404).json({ message: "Application not found." });
       }
@@ -66,17 +50,59 @@ export const finishJob = async (req, res) => {
       if (application.status !== "accepted") {
         return res.status(409).json({ message: "Only an accepted application can be marked as done." });
       }
+      asWorker = true;
+    } else {
+      const post = await prisma.post.findUnique({ where: { id: postId }, select: { clientId: true } });
+      if (!post) {
+        return res.status(404).json({ message: "Post not found." });
+      }
+      if (post.clientId !== req.user.id) {
+        return res.status(403).json({ message: "Only the owner of the post can confirm the job is finished." });
+      }
+      application = await prisma.application.findFirst({
+        where: { postId, status: "accepted" },
+        include: { post: true, service: true },
+      });
+      asWorker = false;
+    }
 
+    if (!application?.service) {
+      return res.status(404).json({ message: "No active service found." });
+    }
+    if (application.service.status !== "in_progress") {
+      return res.status(409).json({ message: "Service is already finished or cancelled." });
+    }
+
+    await prisma.service.update({
+      where: { id: application.service.id },
+      data: asWorker ? { workerCompletionRequest: true } : { clientCompletionRequest: true },
+    });
+
+    const { post } = application;
+    const completed = await completeIfBothConfirmed(application.service.id, post.id);
+    const otherUserId = asWorker ? post.clientId : application.workerId;
+
+    if (completed) {
       await saveNotification(
-        application.post.clientId,
-        "completion_confirmation",
-        "Completion confirmation required",
-        `The worker has marked the job "${application.post.title}" as done. Please review the results, go to the post, and confirm if you agree to finish the process.`,
+        otherUserId,
+        "job_completed",
+        "Trabajo finalizado",
+        `El trabajo "${post.title}" se completó con éxito. ¡No olvides dejar una reseña!`,
         {}
       );
-
-      return res.status(200).json({ message: "Completion notification sent to the client." });
+      return res.status(200).json({ message: "Post and service finished.", completed: true });
     }
+
+    await saveNotification(
+      otherUserId,
+      "completion_confirmation",
+      "Confirmación de finalización pendiente",
+      asWorker
+        ? `El trabajador marcó "${post.title}" como terminado. Revisa el resultado y confirma si estás de acuerdo.`
+        : `El cliente confirmó que "${post.title}" está terminado. Confirma tu parte para cerrar el proceso.`,
+      {}
+    );
+    return res.status(200).json({ message: "Waiting for the other party to confirm.", completed: false });
   } catch (e) {
     console.error("Error in finishJob:", e);
     return res.status(500).json({ message: "Error finishing the job." });

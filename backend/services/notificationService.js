@@ -29,13 +29,19 @@ export async function saveNotification(userId, type, title, message, data) {
   });
 
   if (user?.fcmToken) {
-    const { invalidToken } = await sendNotificationToUser(user.fcmToken, title, message, data);
+    // Si FCM falla, la notificación ya quedó en Redis: no se corta la operación
+    // que la originó (aceptar, cerrar un trabajo, etc.).
+    try {
+      const { invalidToken } = await sendNotificationToUser(user.fcmToken, title, message, data);
 
-    // El token murió (app desinstalada o rotado). Se borra acá porque este es
-    // el punto que conoce el userId; si no, queda envenenando cada envío futuro.
-    if (invalidToken) {
-      await prisma.appUser.update({ where: { id: userId }, data: { fcmToken: null } });
-      console.log(`FCM token no longer valid for user ${userId}; cleared.`);
+      // El token murió (app desinstalada o rotado). Se borra acá porque este es
+      // el punto que conoce el userId; si no, queda envenenando cada envío futuro.
+      if (invalidToken) {
+        await prisma.appUser.update({ where: { id: userId }, data: { fcmToken: null } });
+        console.log(`FCM token no longer valid for user ${userId}; cleared.`);
+      }
+    } catch (err) {
+      console.error("Firebase notification failed, continuing:", err.message);
     }
   }
 
