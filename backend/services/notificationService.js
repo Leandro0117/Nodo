@@ -17,10 +17,12 @@ export async function saveNotification(userId, type, title, message, data) {
     date: new Date().toISOString(),
   };
 
-  try {
-    await redis.lPush(`notifications:${userId}`, JSON.stringify(notification));
-  } catch (err) {
-    console.log("Could not save notification to Redis, continuing without it:", err.message);
+  if (redis.isOpen) {
+    try {
+      await redis.lPush(`notifications:${userId}`, JSON.stringify(notification));
+    } catch (err) {
+      console.log("Could not save notification to Redis, continuing without it:", err.message);
+    }
   }
 
   const user = await prisma.appUser.findUnique({
