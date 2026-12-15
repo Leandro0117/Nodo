@@ -337,7 +337,7 @@ class _ChatScreenState extends State<ChatScreen> {
               width: 72,
               height: 72,
               decoration: BoxDecoration(
-                color: AppColors.blue.withOpacity(0.1),
+                color: AppColors.blue.withValues(alpha: 0.1),
                 shape: BoxShape.circle,
               ),
               child: const Icon(
@@ -429,7 +429,7 @@ class _ChatScreenState extends State<ChatScreen> {
           border: isMe ? null : Border.all(color: _bubbleBorder, width: 0.8),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.06),
+              color: Colors.black.withValues(alpha: 0.06),
               blurRadius: 4,
               offset: const Offset(0, 2),
             ),
@@ -483,9 +483,9 @@ class _ChatScreenState extends State<ChatScreen> {
         width: double.infinity,
         padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
         decoration: BoxDecoration(
-          color: AppColors.success.withOpacity(0.08),
+          color: AppColors.success.withValues(alpha: 0.08),
           border: Border(
-            top: BorderSide(color: AppColors.success.withOpacity(0.25)),
+            top: BorderSide(color: AppColors.success.withValues(alpha: 0.25)),
           ),
         ),
         child: Row(
@@ -513,7 +513,7 @@ class _ChatScreenState extends State<ChatScreen> {
         color: Colors.white,
         boxShadow: [
           BoxShadow(
-            color: Colors.black.withOpacity(0.07),
+            color: Colors.black.withValues(alpha: 0.07),
             blurRadius: 8,
             offset: const Offset(0, -2),
           ),

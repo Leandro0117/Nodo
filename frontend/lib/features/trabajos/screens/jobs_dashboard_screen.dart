@@ -3,20 +3,22 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:nodo/core/theme/app_theme.dart';
 import 'package:nodo/features/trabajos/screens/job_detail_screen.dart';
 import 'package:nodo/features/trabajos/screens/category_filter_screen.dart';
+import 'package:nodo/features/posts/utils/post_format_utils.dart';
 import 'package:nodo/features/trabajos/logic/job_filter.dart';
 import 'package:nodo/features/trabajos/logic/job_service.dart';
 import 'package:nodo/features/trabajos/widgets/joblist.dart';
+import 'package:nodo/features/trabajos/widgets/postulacion_list.dart';
 import 'package:nodo/shared/providers/user_provider.dart';
 import 'package:provider/provider.dart';
 
-class JobsScreen2 extends StatefulWidget {
-  const JobsScreen2({super.key});
+class JobsDashboardScreen extends StatefulWidget {
+  const JobsDashboardScreen({super.key});
 
   @override
-  State<JobsScreen2> createState() => _JobsScreen2State();
+  State<JobsDashboardScreen> createState() => _JobsDashboardScreenState();
 }
 
-class _JobsScreen2State extends State<JobsScreen2> {
+class _JobsDashboardScreenState extends State<JobsDashboardScreen> {
   List<dynamic> _publicaciones = [];
   Map<String, String> _nombresClientes = {};
   bool _isLoading = true;
