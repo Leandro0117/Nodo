@@ -17,11 +17,25 @@ function parseBirthDate(value) {
   return new Date(value);
 }
 
+// Quita los campos que nunca deben salir hacia el cliente.
 function omitPassword(user) {
   if (!user) return user;
-  const { passwordHash, ...rest } = user;
+  const { passwordHash, fcmToken, ...rest } = user;
   return rest;
 }
+
+// Campos de AppUser que el propio usuario puede cambiar desde la app. Lo
+// demás (verified, passwordHash, fcmToken, id...) no se acepta del body.
+const EDITABLE_USER_FIELDS = [
+  "firstName",
+  "lastName",
+  "secondLastName",
+  "email",
+  "phone",
+  "birthDate",
+  "profilePhoto",
+  "location",
+];
 
 export const getUsers = async (req, res) => {
   try {
@@ -152,22 +166,27 @@ export const login = async (req, res) => {
 export const updateUser = async (req, res) => {
   try {
     const userId = req.params.id;
-    const data = { ...req.body };
+    const body = req.body ?? {};
 
-    if (data.password) {
-      data.passwordHash = await bcrypt.hash(data.password, 10);
-      delete data.password;
+    const data = {};
+    for (const field of EDITABLE_USER_FIELDS) {
+      if (body[field] !== undefined) data[field] = body[field];
+    }
+
+    if (body.password) {
+      data.passwordHash = await bcrypt.hash(body.password, 10);
     }
     if (data.birthDate) {
       data.birthDate = parseBirthDate(data.birthDate);
+      if (isNaN(data.birthDate.getTime())) {
+        return res.status(400).json({ message: "Invalid birthDate." });
+      }
     }
 
     // Estos dos viven en Worker/WorkerCategory, no en AppUser, así que no
     // pueden pasar por prisma.appUser.update junto con el resto de `data`.
-    const description = data.description;
-    delete data.description;
-    const generalCategoryIds = data.generalCategoryIds;
-    delete data.generalCategoryIds;
+    const description = body.description;
+    const generalCategoryIds = body.generalCategoryIds;
 
     if (Object.keys(data).length > 0) {
       await prisma.appUser.update({ where: { id: userId }, data });

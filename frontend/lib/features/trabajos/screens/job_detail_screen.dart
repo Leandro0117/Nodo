@@ -1,7 +1,6 @@
 import 'package:carousel_slider/carousel_slider.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:nodo/core/theme/app_theme.dart';
 import 'package:nodo/features/chat/screens/chat_1.dart';
 import 'package:nodo/features/rating/logic/rating_service.dart';
@@ -42,7 +41,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
 
   // — Calificación —
   String? _serviceId;
-  String? _ratedUserId;   // ID del usuario que el trabajador debe calificar (cliente)
+  String? _ratedUserId;
   bool _hasRated = false;
   int _myScore = 0;
 
@@ -62,7 +61,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
     _serviceCompleted = service?['status']?.toString() == 'completed';
 
     _serviceId = service?['id']?.toString();
-    // El cliente está en postulacion['post']['clientId'] o en job['clientId']
     final post = widget.postulacion?['post'] as Map<String, dynamic>?;
     _ratedUserId = post?['clientId']?.toString();
 
@@ -85,7 +83,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
     if (rating != null) {
       setState(() {
         _hasRated = true;
-        _myScore = (rating['score'] as num?)?.toInt() ?? 0;
+        _myScore = (rating['rating'] as num?)?.toInt() ?? 0;
       });
     }
   }
@@ -108,8 +106,8 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
         widget.postulacion?['status']?.toString() ?? '';
 
     return Scaffold(
-      backgroundColor:
-          Color.alphaBlend(AppColors.blue.withValues(alpha: 0.03), Colors.white),
+      backgroundColor: Color.alphaBlend(
+          AppColors.blue.withValues(alpha: 0.03), Colors.white),
       appBar: AppBar(
         backgroundColor: AppColors.white,
         elevation: 0,
@@ -243,8 +241,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
             viewportFraction: 1,
             enlargeCenterPage: false,
             enableInfiniteScroll: _images.length > 1,
-            onPageChanged: (index, _) =>
-                setState(() => _currentIndex = index),
+            onPageChanged: (index, _) => setState(() => _currentIndex = index),
           ),
         ),
         if (_images.length > 1)
@@ -255,8 +252,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
               children: _images.asMap().entries.map((entry) {
                 final isActive = _currentIndex == entry.key;
                 return GestureDetector(
-                  onTap: () =>
-                      _carouselController.animateToPage(entry.key),
+                  onTap: () => _carouselController.animateToPage(entry.key),
                   child: AnimatedContainer(
                     duration: const Duration(milliseconds: 300),
                     width: isActive ? 9.w : 7.w,
@@ -265,8 +261,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
                     decoration: BoxDecoration(
                       shape: BoxShape.circle,
                       color: isActive ? AppColors.orange : AppColors.white,
-                      border:
-                          Border.all(color: AppColors.white, width: 1),
+                      border: Border.all(color: AppColors.white, width: 1),
                     ),
                   ),
                 );
@@ -365,8 +360,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
             SizedBox(height: 10.h),
             Text(
               'El cliente ya confirmó. Confirma tu parte para cerrar el trabajo.',
-              style:
-                  AppTypography.caption.copyWith(color: AppColors.orange),
+              style: AppTypography.caption.copyWith(color: AppColors.orange),
             ),
           ],
         ],
@@ -503,7 +497,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
               myScore: _myScore,
               onRated: () => setState(() {
                 _hasRated = true;
-                _myScore = 0; // se actualizará en el próximo _loadMyRating
+                _myScore = 0;
                 _loadMyRating();
               }),
             ),
@@ -626,110 +620,7 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
         elevation: 0,
         backgroundColor: bgColor,
         padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 14.w),
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
-      ),
-    );
-  }
-
-  // ── Helpers ───────────────────────────────────────────────────────────────
-
-  void _openChat(String nombreSolo, {bool readOnly = false}) {
-    final userId =
-        Provider.of<UserProvider>(context, listen: false).user?.id ?? '';
-    Navigator.push(
-      context,
-      MaterialPageRoute(
-        builder: (_) => ChatScreen(
-          applicationId: widget.postulacion!['id'] as String,
-          currentUserId: userId,
-          otherPersonName: nombreSolo,
-          readOnly: readOnly,
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.flag_outlined, color: AppColors.white, size: 14.r),
-            SizedBox(width: 4.w),
-            Text('Reportar',
-                style: AppTypography.caption.copyWith(
-                    color: AppColors.white, fontFamily: 'GothamMedium')),
-          ],
-        ],
-      );
-    }
-
-    // Postulación pendiente
-    if (estadoPostulacion == 'pending') {
-      return SizedBox(
-        width: double.infinity,
-        child: _actionButton(
-          Icons.chat_bubble_outline,
-          'Hablar con $nombreSolo',
-          AppColors.blue,
-          AppColors.blue.withValues(alpha: 0.1),
-          () => _openChat(nombreSolo),
-        ),
-      );
-    }
-
-    // Trabajo finalizado
-    if (estadoPostulacion == 'finished') {
-      return SizedBox(
-        width: double.infinity,
-        child: _actionButton(
-          Icons.chat_bubble_outline_rounded,
-          'Ver chat',
-          AppColors.blue,
-          AppColors.blue.withValues(alpha: 0.1),
-          () => _openChat(nombreSolo, readOnly: true),
-        ),
-      );
-    }
-
-    // Rechazada / retirada
-    if (estadoPostulacion.isNotEmpty) {
-      return SizedBox(
-        width: double.infinity,
-        child: _actionButton(
-          Icons.delete_outline,
-          'Eliminar postulación',
-          AppColors.error,
-          AppColors.error.withValues(alpha: 0.1),
-          () async {
-            await JobService.deleteApplication(widget.postulacion?['id']);
-            if (!mounted) return;
-            Navigator.of(context).pop();
-            ScaffoldMessenger.of(context).showSnackBar(
-              const SnackBar(
-                  content: Text('Postulación eliminada correctamente')),
-            );
-            widget.onPostulacionCambiada?.call();
-          },
-        ),
-      );
-    }
-
-    return const SizedBox.shrink();
-  }
-
-  Widget _actionButton(
-    IconData icon,
-    String text,
-    Color textColor,
-    Color bgColor,
-    VoidCallback onPressed,
-  ) {
-    return ElevatedButton.icon(
-      onPressed: onPressed,
-      icon: Icon(icon, size: 18.sp, color: textColor),
-      label: Text(text, style: AppTypography.body.copyWith(color: textColor)),
-      style: ElevatedButton.styleFrom(
-        elevation: 0,
-        backgroundColor: bgColor,
-        padding: EdgeInsets.symmetric(vertical: 10.h, horizontal: 14.w),
-        shape:
-            RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
       ),
     );
   }
@@ -759,7 +650,6 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
       if (!mounted) return;
       final completed = result['completed'] as bool? ?? false;
       if (completed) {
-        // Opción 1: mostrar modal de calificación antes de salir
         final userId =
             Provider.of<UserProvider>(context, listen: false).user?.id ?? '';
         if (_serviceId != null && _ratedUserId != null && userId.isNotEmpty) {
@@ -795,138 +685,39 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
   }
 
   Future<void> _cancelJob() async {
-    await JobService.cancelJob(widget.postulacion?['id']);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Trabajo cancelado')),
-    );
-    Navigator.of(context).pop();
-    widget.onPostulacionCambiada?.call();
-  }
-}
-
-class _ActionButton extends StatelessWidget {
-  final String label;
-  final IconData icon;
-  final Color color;
-  final bool outlined;
-  final bool isLoading;
-  final VoidCallback? onTap;
-
-  const _ActionButton({
-    required this.label,
-    required this.icon,
-    required this.color,
-    this.outlined = false,
-    this.isLoading = false,
-    this.onTap,
-  });
-
-  @override
-  Widget build(BuildContext context) {
-    final content = Row(
-      mainAxisAlignment: MainAxisAlignment.center,
-      children: [
-        if (isLoading)
-          SizedBox(
-            width: 16.r,
-            height: 16.r,
-            child: CircularProgressIndicator(
-              strokeWidth: 2,
-              color: outlined ? color : AppColors.white,
-            ),
-          )
-        else
-          Icon(icon, size: 16.r, color: outlined ? color : AppColors.white),
-        SizedBox(width: 8.w),
-        Flexible(
-          child: Text(
-            label,
-            style: AppTypography.label.copyWith(
-              color: outlined ? color : AppColors.white,
-            ),
-            overflow: TextOverflow.ellipsis,
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancelar trabajo'),
+        content: const Text(
+            '¿Seguro que quieres cancelar este trabajo? El cliente será notificado y la publicación volverá a quedar disponible.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('No'),
           ),
-        ),
-      ],
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Sí, cancelar'),
+          ),
+        ],
+      ),
     );
+    if (confirmar != true) return;
 
-    return SizedBox(
-      width: double.infinity,
-      height: 46.h,
-      child: outlined
-          ? OutlinedButton(
-              onPressed: isLoading ? null : onTap,
-              style: OutlinedButton.styleFrom(
-                side: BorderSide(color: color),
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-              ),
-              child: content,
-            )
-          : ElevatedButton(
-              onPressed: isLoading ? null : onTap,
-              style: ElevatedButton.styleFrom(
-                backgroundColor: color,
-                foregroundColor: AppColors.white,
-                shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(12)),
-                elevation: 0,
-              ),
-              child: content,
-            ),
-    );
-  }
-
-  Future<void> _markAsFinished() async {
     try {
-      final result =
-          await JobService.markAsFinished(widget.postulacion?['id']);
+      await JobService.cancelJob(widget.postulacion?['id']?.toString());
       if (!mounted) return;
-      final completed = result['completed'] as bool? ?? false;
-      if (completed) {
-        // Opción 1: mostrar modal de calificación antes de salir
-        final userId =
-            Provider.of<UserProvider>(context, listen: false).user?.id ?? '';
-        if (_serviceId != null && _ratedUserId != null && userId.isNotEmpty) {
-          await showRatingDialog(
-            context: context,
-            serviceId: _serviceId!,
-            raterId: userId,
-            ratedId: _ratedUserId!,
-            ratedName: _nombreSolo,
-          );
-        }
-        if (!mounted) return;
-        Navigator.of(context).pop();
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content:
-                  Text('¡Trabajo finalizado con éxito! Ambos confirmaron.')),
-        );
-        widget.onPostulacionCambiada?.call();
-      } else {
-        setState(() => _workerHasConfirmed = true);
-        ScaffoldMessenger.of(context).showSnackBar(
-          const SnackBar(
-              content: Text(
-                  'Confirmación enviada. Esperando que el cliente confirme también.')),
-        );
-      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Trabajo cancelado')),
+      );
+      Navigator.of(context).pop();
+      widget.onPostulacionCambiada?.call();
     } catch (e) {
       if (!mounted) return;
-      ScaffoldMessenger.of(context)
-          .showSnackBar(SnackBar(content: Text('Error al confirmar: $e')));
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo cancelar el trabajo: $e')),
+      );
     }
   }
-
-  Future<void> _cancelJob() async {
-    await JobService.cancelJob(widget.postulacion?['id']);
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('Trabajo cancelado')),
-    );
-    Navigator.of(context).pop();
-    widget.onPostulacionCambiada?.call();
-  }
-}
+}

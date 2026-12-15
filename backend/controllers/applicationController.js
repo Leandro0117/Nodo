@@ -24,19 +24,12 @@ export const apply = async (req, res) => {
       });
     }
 
-    const client = await prisma.appUser.findUnique({ where: { id: post.clientId } });
-
     const application = await prisma.application.create({
       data: { postId, workerId, status: "pending" },
     });
 
-    if (!client?.fcmToken) {
-      return res.status(200).json({
-        message: "Application created successfully but the client has no FCM token",
-        application,
-      });
-    }
-
+    // saveNotification guarda en Redis siempre y sólo manda push si hay token,
+    // así que no hay que cortar acá cuando el cliente no tiene FCM token.
     await saveNotification(
       post.clientId,
       "request",
@@ -149,6 +142,10 @@ export const updateApplication = async (req, res) => {
     }
 
     if (status === "accepted") {
+      if (application.status === "accepted") {
+        return res.status(409).json({ message: "This application was already accepted." });
+      }
+
       await prisma.$transaction([
         prisma.application.updateMany({
           where: { postId: application.postId, id: { not: applicationId } },
@@ -167,13 +164,13 @@ export const updateApplication = async (req, res) => {
         }),
       ]);
 
-      const post = await prisma.post.findUnique({ where: { id: application.postId } });
+      // El que acepta es el cliente, así que el aviso es para el trabajador.
       await saveNotification(
-        post.clientId,
+        application.workerId,
         "application_accepted",
-        "A worker has accepted your offer",
-        "The worker has accepted the job. You can start the conversation to coordinate details",
-        {}
+        "Your application was accepted",
+        "The client has accepted your application. You can start the conversation to coordinate details",
+        { postId: application.postId.toString(), applicationId: applicationId.toString() }
       );
 
       return res.json({ message: "Application updated successfully" });

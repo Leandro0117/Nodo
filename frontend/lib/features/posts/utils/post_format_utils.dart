@@ -21,7 +21,8 @@ String formatPostDate(String? dateString) {
 /// Ej: 1500000 → "1.500.000"
 String formatBudget(dynamic budget) {
   if (budget == null) return '0';
-  final amount = int.tryParse(budget.toString()) ?? 0;
+  // El backend guarda budget como Float, así que puede llegar con decimales.
+  final amount = num.tryParse(budget.toString())?.round() ?? 0;
   if (amount == 0) return '0';
   return amount
       .toString()

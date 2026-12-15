@@ -204,6 +204,21 @@ class JobService {
   }
 
   static Future<void> cancelJob(String? applicationId) async {
-    // Llama a tu API y cambia el estado del trabajo a "cancelado"
+    if (applicationId == null || applicationId.isEmpty) {
+      throw Exception('Postulación no encontrada');
+    }
+    final response = await http.put(
+      Uri.parse(ApiConstants.cancelJob),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'applicationId': applicationId}),
+    );
+    if (response.statusCode != 200) {
+      String mensaje = 'Error al cancelar el trabajo (${response.statusCode})';
+      try {
+        final body = jsonDecode(response.body);
+        if (body['message'] != null) mensaje = body['message'];
+      } catch (_) {}
+      throw Exception(mensaje);
+    }
   }
 }
