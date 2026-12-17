@@ -222,24 +222,39 @@ export const updatePost = async (req, res) => {
     const postId = post.id;
     const body = req.body ?? {};
 
+    // Sólo estos campos se pueden editar desde la app; clientId, status,
+    // postDate, etc. no se aceptan del body.
     const data = {};
     for (const field of EDITABLE_POST_FIELDS) {
       if (body[field] !== undefined) data[field] = body[field];
     }
-    if (data.budget !== undefined) data.budget = Number(data.budget);
+    if (body.specificCategoryIds !== undefined) data.specificCategoryIds = body.specificCategoryIds;
+
+    if (data.budget !== undefined) {
+      data.budget = Number(data.budget);
+      if (Number.isNaN(data.budget)) {
+        return res.status(400).json({ message: "Invalid budget." });
+      }
+    }
 
     // Photos go to their own table, not a column on post.
     if (body.photos) {
       const urls = Array.isArray(body.photos) ? body.photos : [body.photos];
       const existingCount = await prisma.postPhoto.count({ where: { postId } });
+      if (existingCount + urls.length > 10) {
+        return res.status(400).json({
+          message: `This post already has ${existingCount} photos; it cannot exceed the maximum of 10.`,
+        });
+      }
       await prisma.postPhoto.createMany({
         data: urls.map((url, index) => ({ postId, url, sortOrder: existingCount + index })),
       });
     }
 
     // Las categorías son una relación, no una columna escalar: se reemplaza el conjunto.
-    if (Array.isArray(body.specificCategoryIds)) {
-      const categoryIds = body.specificCategoryIds.map(Number);
+    if (Array.isArray(data.specificCategoryIds)) {
+      const categoryIds = data.specificCategoryIds.map(Number);
+      delete data.specificCategoryIds;
 
       const matchingCategories = await prisma.specificCategory.findMany({
         where: { id: { in: categoryIds } },
@@ -253,6 +268,7 @@ export const updatePost = async (req, res) => {
         create: categoryIds.map((specificCategoryId) => ({ specificCategoryId })),
       };
     }
+    delete data.specificCategoryIds;
 
     if (data.deadline) {
       data.deadline = new Date(data.deadline);

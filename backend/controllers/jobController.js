@@ -108,3 +108,64 @@ export const finishJob = async (req, res) => {
     return res.status(500).json({ message: "Error finishing the job." });
   }
 };
+
+
+// El trabajador cancela un trabajo ya aceptado (antes de que alguno lo marque
+// como terminado). El servicio queda cancelado, la postulación pasa a
+// 'withdrawn' y la publicación vuelve a 'pending' para que el cliente pueda
+// elegir a otro trabajador.
+export const cancelJob = async (req, res) => {
+  const { applicationId } = req.body;
+
+  if (!applicationId) {
+    return res.status(400).json({ message: "applicationId is required." });
+  }
+
+  try {
+    const application = await prisma.application.findUnique({
+      where: { id: applicationId },
+      include: { post: true, service: true },
+    });
+
+    if (!application) {
+      return res.status(404).json({ message: "Application not found." });
+    }
+    if (application.workerId !== req.user.id) {
+      return res.status(403).json({ message: "Only the worker can cancel this job." });
+    }
+    if (!application.service || application.service.status !== "in_progress") {
+      return res.status(409).json({ message: "There is no job in progress to cancel." });
+    }
+    if (application.service.workerCompletionRequest || application.service.clientCompletionRequest) {
+      return res.status(409).json({ message: "The job was already marked as finished by one of the parties." });
+    }
+
+    await prisma.$transaction([
+      prisma.service.update({
+        where: { id: application.service.id },
+        data: { status: "cancelled", endDate: new Date() },
+      }),
+      prisma.application.update({
+        where: { id: applicationId },
+        data: { status: "withdrawn" },
+      }),
+      prisma.post.update({
+        where: { id: application.postId },
+        data: { status: "pending" },
+      }),
+    ]);
+
+    await saveNotification(
+      application.post.clientId,
+      "job_cancelled",
+      "Trabajo cancelado",
+      `El trabajador canceló "${application.post.title}". Tu publicación vuelve a estar disponible.`,
+      { postId: application.postId.toString() }
+    );
+
+    return res.status(200).json({ message: "Job cancelled." });
+  } catch (e) {
+    console.error("Error in cancelJob:", e);
+    return res.status(500).json({ message: "Error cancelling the job." });
+  }
+};

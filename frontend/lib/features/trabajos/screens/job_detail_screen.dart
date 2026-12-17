@@ -533,6 +533,19 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
               ),
             ),
           ],
+          if (!_workerHasConfirmed && !_clientHasConfirmed) ...[
+            SizedBox(height: 10.h),
+            SizedBox(
+              width: double.infinity,
+              child: _actionButton(
+                Icons.cancel_outlined,
+                'Cancelar trabajo',
+                AppColors.error,
+                AppColors.error.withValues(alpha: 0.1),
+                _cancelJob,
+              ),
+            ),
+          ],
         ],
       );
     }
@@ -691,6 +704,43 @@ class _JobDetailScreenState extends State<JobDetailScreen> {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text('Error al confirmar: $e')));
+    }
+  }
+
+  Future<void> _cancelJob() async {
+    final confirmar = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('Cancelar trabajo'),
+        content: const Text(
+            '¿Seguro que quieres cancelar este trabajo? El cliente será notificado y la publicación volverá a quedar disponible.'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, false),
+            child: const Text('No'),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(dialogContext, true),
+            child: const Text('Sí, cancelar'),
+          ),
+        ],
+      ),
+    );
+    if (confirmar != true) return;
+
+    try {
+      await JobService.cancelJob(widget.postulacion?['id']?.toString());
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Trabajo cancelado')),
+      );
+      Navigator.of(context).pop();
+      widget.onPostulacionCambiada?.call();
+    } catch (e) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('No se pudo cancelar el trabajo: $e')),
+      );
     }
   }
 }

@@ -1,6 +1,6 @@
 import 'dart:io';
 import 'dart:convert';
-// import 'package:firebase_storage/firebase_storage.dart';
+import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:nodo/core/constants/api_constants.dart';
@@ -28,70 +28,18 @@ class ProfilePictureController extends ChangeNotifier {
     }
   }
 
-  Future<void> uploadImageViaBackend(
-      String id, File imagen) async {
-      final fileName = '${id}_${path.basename(imagen.path)}';
-    debugPrint("Subiendo imagen mediante backend: $fileName");
-
-    try {
-      // El backend firma la URL con este mismo tipo, así que tiene que salir de
-      // la tabla real de MIME y no de un if/else: cualquier extensión que no
-      // fuera jpg/png/heic se firmaba distinto de lo que se subía y GCS
-      // rechazaba el PUT.
-      final mimeType =
-          lookupMimeType(imagen.path) ?? 'application/octet-stream';
-      final response = await ApiClient.get(
-        Uri.parse(ApiConstants.generateUploadUrl(fileName, mimeType)),
-      );
-
-      if (response.statusCode == 200) {
-        final data = json.decode(response.body);
-        final uploadUrl = data['url'];
-        debugPrint("URL de subida obtenida: $uploadUrl");
-        // Subir la imagen directamente a Firebase con la URL firmada
-        final bytes = await imagen.readAsBytes();
-        final putResponse = await ApiClient.put(
-          Uri.parse(uploadUrl),
-          headers: {'Content-Type': mimeType},
-          body: bytes,
-        );
-
-        if (putResponse.statusCode != 200) {
-          throw Exception('Error subiendo imagen: ${putResponse.body}');
-        }
-
-        if (putResponse.statusCode == 200) {
-          debugPrint('✅ Imagen subida correctamente');
-        } else {
-          debugPrint('❌ Error subiendo imagen: ${putResponse.statusCode}');
-        }
-      } else {
-        debugPrint('❌ Error obteniendo URL firmada: ${response.statusCode}');
-      }
-    } catch (e) {
-      debugPrint('⚠️ Error: $e');
-    }
+  /// Sube la foto de perfil a Firebase Storage (igual que las fotos de las
+  /// publicaciones) y devuelve su URL de descarga.
+  Future<String> uploadProfileImage(String id, File imagen) async {
+    final fileName = '${id}_${path.basename(imagen.path)}';
+    debugPrint("Subiendo foto de perfil: $fileName");
+    final mimeType = lookupMimeType(imagen.path) ?? 'application/octet-stream';
+    final ref = FirebaseStorage.instance.ref().child('perfiles/$fileName');
+    final snapshot =
+        await ref.putFile(imagen, SettableMetadata(contentType: mimeType));
+    return snapshot.ref.getDownloadURL();
   }
 
-  /*
-  /// Subir imagen a Firebase Storage
-  Future<String> subirImagenAFirebase(File imagen, String id) async {
-    debugPrint("Subiendo imagen para el usuario: $id");
-    try {
-      final nombreArchivo = '${id}_${path.basename(imagen.path)}';
-      final ref =
-          FirebaseStorage.instance.ref().child('perfiles/$nombreArchivo');
-
-      final uploadTask = ref.putFile(imagen);
-      final snapshot = await uploadTask;
-      final url = await snapshot.ref.getDownloadURL();
-      return url;
-    } catch (e) {
-      debugPrint("Error al subir imagen: $e");
-      rethrow;
-    }
-  }
-  */
   /// Enviar URL de la imagen al backend
   Future<void> sendImageToBackend(String id, String urlFoto) async {
     debugPrint("Enviando URL de imagen al backend para el usuario: $id");
@@ -123,7 +71,16 @@ class ProfilePictureController extends ChangeNotifier {
           Provider.of<RegisterProvider>(context, listen: false);
       final id = registerProvider.id;
       if (id == null) throw Exception('ID de usuario no encontrado');
-      uploadImageViaBackend(id, imageFile);
+      // La cuenta ya está creada en este punto: si la foto falla, el registro
+      // sigue y el usuario puede subirla luego desde su perfil.
+      if (imageFile.path.isNotEmpty && await imageFile.exists()) {
+        try {
+          final urlFoto = await uploadProfileImage(id, imageFile);
+          await sendImageToBackend(id, urlFoto);
+        } catch (e) {
+          debugPrint('No se pudo subir la foto de perfil: $e');
+        }
+      }
       /*
       final urlImagen = imageFile != null
           ? await subirImagenAFirebase(imageFile!, id)

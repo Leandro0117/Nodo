@@ -27,7 +27,6 @@ class ApiConstants {
   // Irreversible: bloquea la cuenta y borra sus datos personales.
   static String deactivateUser(String id) => "$baseUrl/user/$id/deactivate";
   static String activateWorker(String id) => "$baseUrl/activateWorker/$id";
-  static String get workerByUserId => "$baseUrl/workerByUserId";
 
   // Publicaciones
   static String get posts => "$baseUrl/posts";
@@ -56,6 +55,7 @@ class ApiConstants {
   // Postulaciones y trabajos
   static String get apply => "$baseUrl/apply";
   static String get finishJob => "$baseUrl/finishJob";
+  static String get cancelJob => "$baseUrl/cancelJob";
   static String application(String id) => "$baseUrl/application/$id";
   static String applicationsByPostId(String id) =>
       "$baseUrl/applicationsByPostId/$id";
@@ -85,5 +85,7 @@ class ApiConstants {
 
   // Almacenamiento
   static String generateUploadUrl(String fileName, String contentType) =>
-      "$baseUrl/generateUploadUrl?fileName=$fileName&contentType=$contentType";
+      "$baseUrl/generateUploadUrl"
+      "?fileName=${Uri.encodeQueryComponent(fileName)}"
+      "&contentType=${Uri.encodeQueryComponent(contentType)}";
 }

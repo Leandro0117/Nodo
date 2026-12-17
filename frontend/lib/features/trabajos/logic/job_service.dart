@@ -185,4 +185,23 @@ class JobService {
     }
     throw Exception('Error al marcar trabajo como terminado (${response.statusCode})');
   }
+
+  static Future<void> cancelJob(String? applicationId) async {
+    if (applicationId == null || applicationId.isEmpty) {
+      throw Exception('Postulación no encontrada');
+    }
+    final response = await ApiClient.put(
+      Uri.parse(ApiConstants.cancelJob),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'applicationId': applicationId}),
+    );
+    if (response.statusCode != 200) {
+      String mensaje = 'Error al cancelar el trabajo (${response.statusCode})';
+      try {
+        final body = jsonDecode(response.body);
+        if (body['message'] != null) mensaje = body['message'];
+      } catch (_) {}
+      throw Exception(mensaje);
+    }
+  }
 }
