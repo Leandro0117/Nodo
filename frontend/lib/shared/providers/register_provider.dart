@@ -1,27 +1,22 @@
 import 'package:flutter/material.dart';
+import 'package:nodo/models/user.dart';
 
+/// La cuenta recién creada, mientras el usuario termina el registro (foto de
+/// perfil). No guarda la contraseña: la sesión ya está abierta con el token
+/// que devolvió el backend.
 class RegisterProvider with ChangeNotifier {
-  String? id;
-  String? email;
-  String? password;
+  User? user;
 
-  // Guardar o actualizar datos del registro
-  void setRegisterData({
-    String? id,
-    String? email,
-    String? password,
-  }) {
-    if (id != null) this.id = id;
-    if (email != null) this.email = email;
-    if (password != null) this.password = password;
+  String? get id => user?.id;
+
+  void setRegisteredUser(User value) {
+    user = value;
     notifyListeners();
   }
 
-  // Limpiar cuando el registro termine o se cancele
+  /// Al terminar o abandonar el registro.
   void clear() {
-    id = null;
-    email = null;
-    password = null;
+    user = null;
     notifyListeners();
   }
 }

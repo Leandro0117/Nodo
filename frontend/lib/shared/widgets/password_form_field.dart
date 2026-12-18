@@ -11,6 +11,9 @@ class PasswordFormField extends StatelessWidget {
 
   /// Si es null, el campo no muestra su propio ícono de ojo.
   final VoidCallback? onToggleVisibility;
+  final ValueChanged<String>? onChanged;
+  final TextInputAction? textInputAction;
+  final Iterable<String>? autofillHints;
 
   const PasswordFormField({
     super.key,
@@ -19,6 +22,9 @@ class PasswordFormField extends StatelessWidget {
     required this.obscureText,
     this.validator,
     this.onToggleVisibility,
+    this.onChanged,
+    this.textInputAction,
+    this.autofillHints,
   });
 
   @override
@@ -26,11 +32,15 @@ class PasswordFormField extends StatelessWidget {
     return TextFormField(
       controller: controller,
       obscureText: obscureText,
+      onChanged: onChanged,
+      textInputAction: textInputAction,
+      autofillHints: autofillHints,
       decoration: InputDecoration(
         labelText: labelText,
         suffixIcon: onToggleVisibility == null
             ? null
             : IconButton(
+                tooltip: obscureText ? 'Mostrar' : 'Ocultar',
                 icon: Icon(
                   obscureText ? Icons.visibility_off : Icons.visibility,
                 ),

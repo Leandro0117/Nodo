@@ -156,6 +156,9 @@ model AppUser {
   // Va dentro de cada token de sesión. Subirlo invalida todas las sesiones
   // abiertas: se hace al cambiar la contraseña y al desactivar la cuenta.
   tokenVersion     Int        @default(0) @map("token_version")
+  // Cuándo aceptó los Términos y la Política de Privacidad. Es null en las
+  // cuentas creadas antes de que el registro lo exigiera.
+  termsAcceptedAt  DateTime?  @map("terms_accepted_at")
 
   bankAccounts      BankAccount[]
   worker            Worker?

@@ -1,25 +1,41 @@
-import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:nodo/core/theme/app_theme.dart';
+import 'package:nodo/features/register/logic/profile_picture_controller.dart';
 import 'package:nodo/shared/widgets/elevated_button_widget.dart';
 import 'package:provider/provider.dart';
-import 'package:nodo/features/register/logic/profile_picture_controller.dart';
-// import 'package:nodo/features/login/screens/login_screen.dart';
-// import 'package:nodo/shared/providers/user_provider.dart';
-import 'package:flutter_screenutil/flutter_screenutil.dart';
 
+/// Paso 3 del registro: la cuenta ya existe y la foto es opcional. Al
+/// terminar, el usuario entra directo a la app.
 class ProfilePictureWidget extends StatelessWidget {
   const ProfilePictureWidget({super.key, required this.onContinue});
   final VoidCallback onContinue;
 
+  Future<void> _finish(BuildContext context, {bool skipPhoto = false}) async {
+    final controller = context.read<ProfilePictureController>();
+    final success = await controller.confirm(context, skipPhoto: skipPhoto);
+    if (!context.mounted) return;
+    if (success) {
+      onContinue();
+    } else {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text(
+              'No encontramos tu cuenta recién creada. Inicia sesión para continuar.'),
+        ),
+      );
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = Provider.of<ProfilePictureController>(context);
+    final hasImage = controller.imageFile.path.isNotEmpty;
 
     return Padding(
       padding: const EdgeInsets.symmetric(horizontal: 24),
       child: Column(
-        mainAxisAlignment: MainAxisAlignment.center, // 🔹 Centra verticalmente
+        mainAxisAlignment: MainAxisAlignment.center,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           Text(
@@ -29,21 +45,25 @@ class ProfilePictureWidget extends StatelessWidget {
           ),
           SizedBox(height: 5.h),
           Text(
-            'Tu foto de perfil es importante para generar confianza con los clientes.'
+            'Tu foto de perfil es importante para generar confianza con los clientes. '
             'Asegúrate de subir una imagen clara y profesional.',
             style: AppTypography.label.copyWith(color: AppColors.blue),
             textAlign: TextAlign.center,
           ),
           const SizedBox(height: 24),
           GestureDetector(
-            onTap: controller.pickImage,
+            onTap: controller.isLoading ? null : controller.pickImage,
             child: Stack(
               alignment: Alignment.bottomRight,
               children: [
                 CircleAvatar(
                   radius: 60,
-                  backgroundImage: FileImage(controller.imageFile),
+                  backgroundImage:
+                      hasImage ? FileImage(controller.imageFile) : null,
                   backgroundColor: Colors.grey.shade400.withValues(alpha: 0.4),
+                  child: hasImage
+                      ? null
+                      : Icon(Icons.person, size: 60, color: Colors.white),
                 ),
                 Positioned(
                   bottom: 4,
@@ -59,77 +79,19 @@ class ProfilePictureWidget extends StatelessWidget {
             ),
           ),
           const SizedBox(height: 24),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Checkbox(
-                value: controller.acceptedTerms,
-                onChanged: controller.toggleAccepted,
-              ),
-              Expanded(
-                child: RichText(
-                  text: TextSpan(
-                    style: AppTypography.body,
-                    children: [
-                      TextSpan(
-                          text: 'Acepto los ',
-                          style: AppTypography.caption.copyWith(
-                            color: AppColors.blue,
-                          )),
-                      TextSpan(
-                        text: 'Términos y Condiciones',
-                        style: AppTypography.caption.copyWith(
-                            color: AppColors.orange),
-                        recognizer: TapGestureRecognizer()
-                          ..onTap = () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text('Términos y Condiciones')),
-                            );
-                          },
-                      ),
-                      TextSpan(
-                          text: ' y la ',
-                          style: AppTypography.caption.copyWith(
-                            color: AppColors.blue,
-                          )),
-                      TextSpan(
-                        text: 'Política de Privacidad',
-                        style: AppTypography.caption.copyWith(
-                            color: AppColors.orange),
-                        recognizer: TapGestureRecognizer()
-                          ..onTap = () {
-                            ScaffoldMessenger.of(context).showSnackBar(
-                              const SnackBar(
-                                  content: Text('Política de Privacidad')),
-                            );
-                          },
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 16),
           CustomElevatedButton(
-            text: 'Crear cuenta',
-            onPressed: controller.acceptedTerms && !controller.isLoading
-                ? () async {
-                    final success = await controller.confirm(context);
-                    if (!context.mounted) return;
-                    if (success) {
-                      onContinue();
-                    } else {
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                            content:
-                                Text('Hubo un problema al subir la imagen.')),
-                      );
-                    }
-                  }
-                : null,
+            text: hasImage ? 'Guardar y entrar' : 'Entrar a Nodo',
+            loading: controller.isLoading,
+            onPressed: controller.isLoading ? null : () => _finish(context),
           ),
+          if (hasImage && !controller.isLoading)
+            TextButton(
+              onPressed: () => _finish(context, skipPhoto: true),
+              child: Text(
+                'Omitir la foto por ahora',
+                style: AppTypography.caption.copyWith(color: AppColors.orange),
+              ),
+            ),
         ],
       ),
     );

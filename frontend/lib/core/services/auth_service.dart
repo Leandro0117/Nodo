@@ -29,13 +29,7 @@ class AuthService {
       final usuario = User.fromJson(data['user']);
       // Desde aquí cada petición a la API va con esta sesión.
       ApiClient.setToken(data['token'] as String?);
-      // El registro del token push es secundario: si falla (intermitente,
-      // depende de Play Services/red), no debe bloquear un login exitoso.
-      try {
-        await _guardarTokenFCM(usuario.id);
-      } catch (e) {
-        debugPrint('No se pudo guardar el token FCM: $e');
-      }
+      await registrarDispositivo(usuario.id);
       return usuario;
     }
 
@@ -46,6 +40,11 @@ class AuthService {
     if (response.statusCode == 403) {
       throw Exception(
           'Tu cuenta no está activa en este momento. Escríbenos si crees que es un error.');
+    }
+
+    if (response.statusCode == 429) {
+      throw Exception(
+          'Demasiados intentos fallidos. Espera 15 minutos e inténtalo de nuevo.');
     }
 
     throw Exception('Ocurrió un error al iniciar sesión. Intenta de nuevo.');
@@ -60,6 +59,17 @@ class AuthService {
       debugPrint('Error al cerrar sesión: $e');
     } finally {
       ApiClient.clearSession();
+    }
+  }
+
+  /// Registra el token push del dispositivo para la sesión abierta (tras el
+  /// login o al terminar el registro). Es secundario: si falla (intermitente,
+  /// depende de Play Services/red), no debe bloquear la entrada a la app.
+  Future<void> registrarDispositivo(String userId) async {
+    try {
+      await _guardarTokenFCM(userId);
+    } catch (e) {
+      debugPrint('No se pudo guardar el token FCM: $e');
     }
   }
 

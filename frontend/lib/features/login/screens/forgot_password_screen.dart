@@ -6,6 +6,7 @@ import 'package:http/http.dart' as http;
 import 'package:nodo/core/constants/api_constants.dart';
 import 'package:nodo/core/services/phone_auth_service.dart';
 import 'package:nodo/core/theme/app_theme.dart';
+import 'package:nodo/features/register/logic/register_rules.dart';
 import 'package:nodo/shared/widgets/elevated_button_widget.dart';
 
 /// Recuperar la contraseña: se demuestra que el celular de la cuenta es propio
@@ -66,15 +67,18 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
 
   Future<void> _submit() async {
     final code = _codeController.text.trim();
-    final password = _passwordController.text;
-    final confirm = _confirmPasswordController.text;
+    // Recortada, igual que en el registro y el login.
+    final password = _passwordController.text.trim();
+    final confirm = _confirmPasswordController.text.trim();
 
     if (_autoVerifiedToken == null && code.length != 6) {
       _showSnack('Escribe el código de 6 dígitos que te llegó por SMS.');
       return;
     }
-    if (password.length < 6) {
-      _showSnack('La contraseña debe tener al menos 6 caracteres.');
+    // Mismas reglas que en el registro (y que valida el backend).
+    final passwordError = RegisterRules.password(password);
+    if (passwordError != null) {
+      _showSnack(passwordError);
       return;
     }
     if (password != confirm) {
@@ -115,6 +119,8 @@ class _ForgotPasswordScreenState extends State<ForgotPasswordScreen> {
         case 401:
           _autoVerifiedToken = null;
           _showSnack('El código venció. Pide uno nuevo.');
+        case 429:
+          _showSnack('Demasiados intentos. Espera 15 minutos e inténtalo de nuevo.');
         default:
           _showSnack('No pudimos actualizar la contraseña. Intenta de nuevo.');
       }

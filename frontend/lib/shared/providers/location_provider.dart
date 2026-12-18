@@ -12,10 +12,15 @@ class LocationProvider extends ChangeNotifier {
   List<Location> get locations => _locations;
   bool get isLoading => _isLoading;
 
+  /// Mensaje para mostrar si la última carga falló; null si cargó bien.
+  String? _error;
+  String? get error => _error;
+
   Future<void> cargarUbicaciones() async {
     if (_loaded) return;
 
     _isLoading = true;
+    _error = null;
     notifyListeners();
 
     try {
@@ -23,6 +28,7 @@ class LocationProvider extends ChangeNotifier {
       _loaded = true;
     } catch (e) {
       debugPrint('Error al cargar ubicaciones: $e');
+      _error = 'No pudimos cargar las ubicaciones.';
     } finally {
       _isLoading = false;
       notifyListeners();

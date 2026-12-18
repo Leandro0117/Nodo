@@ -13,7 +13,14 @@ import 'package:nodo/shared/widgets/elevated_button_widget.dart';
 /// con el número ya verificado, crea la cuenta en el backend.
 class ValidationWidget extends StatefulWidget {
   final VoidCallback onContinue;
-  const ValidationWidget({super.key, required this.onContinue});
+
+  /// Regresa al formulario con los datos que ya escribió el usuario.
+  final VoidCallback onBack;
+  const ValidationWidget({
+    super.key,
+    required this.onContinue,
+    required this.onBack,
+  });
 
   @override
   State<ValidationWidget> createState() => _ValidationWidgetState();
@@ -39,7 +46,9 @@ class _ValidationWidgetState extends State<ValidationWidget> {
     _controller = ValidationController(phone: phone);
     _resendRecognizer = TapGestureRecognizer()..onTap = _resend;
     // El SMS sale apenas se abre la pantalla.
-    WidgetsBinding.instance.addPostFrameCallback((_) => _send());
+    // En modo de pruebas (sin SMS) se crea la cuenta directamente.
+    WidgetsBinding.instance.addPostFrameCallback(
+        (_) => _skip ? _completeRegistration(null) : _send());
   }
 
   @override
@@ -60,7 +69,10 @@ class _ValidationWidgetState extends State<ValidationWidget> {
     if (_controller.canResend) _send();
   }
 
+  bool get _skip => RegisterController.skipPhoneVerification;
+
   Future<void> _verify() async {
+    if (_skip) return _completeRegistration(null);
     logPaso('Paso 2', _verifiedToken != null
         ? 'Botón "Continuar": reintentando con el celular ya verificado'
         : 'Botón "Verificar" presionado');
@@ -68,7 +80,7 @@ class _ValidationWidgetState extends State<ValidationWidget> {
     if (idToken != null) await _completeRegistration(idToken);
   }
 
-  Future<void> _completeRegistration(String idToken) async {
+  Future<void> _completeRegistration(String? idToken) async {
     if (_creatingAccount || !mounted) {
       logPaso('Paso 2', 'Creación de cuenta ignorada (ya en curso o pantalla cerrada)');
       return;
@@ -101,7 +113,7 @@ class _ValidationWidgetState extends State<ValidationWidget> {
       builder: (context, _) {
         final screenWidth = MediaQuery.of(context).size.width;
         final horizontalPadding = screenWidth > 600 ? screenWidth * 0.1 : 16.0;
-        final phoneVerified = _verifiedToken != null;
+        final phoneVerified = _verifiedToken != null || _skip;
         final busy = _controller.isVerifying || _creatingAccount;
 
         return Center(
@@ -148,6 +160,19 @@ class _ValidationWidgetState extends State<ValidationWidget> {
                   ),
                   const SizedBox(height: 16),
                   if (!phoneVerified) _buildResend(),
+                  // Si el número estaba mal o el registro falló, se puede
+                  // volver al formulario sin perder lo escrito.
+                  if (!busy) ...[
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: widget.onBack,
+                      child: Text(
+                        '¿Número equivocado? Corregir mis datos',
+                        style: AppTypography.caption
+                            .copyWith(color: AppColors.orange),
+                      ),
+                    ),
+                  ],
                 ],
               ),
             ),
@@ -158,6 +183,7 @@ class _ValidationWidgetState extends State<ValidationWidget> {
   }
 
   String _subtitle() {
+    if (_skip) return 'Modo de pruebas: se omite el SMS y se crea tu cuenta.';
     final phone = _controller.maskedPhone;
     if (_verifiedToken != null) {
       return 'Número verificado. Estamos creando tu cuenta.';

@@ -12,11 +12,16 @@ class GeneralCategoryProvider extends ChangeNotifier {
   List<Categorie> get categories => _categories;
   bool get isLoading => _isLoading;
 
+  /// Mensaje para mostrar si la última carga falló; null si cargó bien.
+  String? _error;
+  String? get error => _error;
+
   Future<void> cargarCategorias() async {
     debugPrint('Cargando categorías generales en el provider...');
     if (_loaded) return;
 
     _isLoading = true;
+    _error = null;
     notifyListeners();
 
     try {
@@ -24,6 +29,7 @@ class GeneralCategoryProvider extends ChangeNotifier {
       _loaded = true;
     } catch (e) {
       debugPrint('Error al cargar categorías generales: $e');
+      _error = 'No pudimos cargar los rubros.';
     } finally {
       _isLoading = false;
       notifyListeners();

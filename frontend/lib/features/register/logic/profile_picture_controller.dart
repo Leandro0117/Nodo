@@ -1,20 +1,21 @@
-import 'dart:io';
 import 'dart:convert';
+import 'dart:io';
+
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:image_picker/image_picker.dart';
+import 'package:mime/mime.dart';
 import 'package:nodo/core/constants/api_constants.dart';
 import 'package:nodo/core/services/api_client.dart';
+import 'package:nodo/models/user.dart';
 import 'package:nodo/shared/providers/register_provider.dart';
-import 'package:mime/mime.dart';
+import 'package:nodo/shared/providers/user_provider.dart';
 import 'package:path/path.dart' as path;
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:provider/provider.dart';
-// import 'package:nodo/shared/providers/user_provider.dart';
-// import 'package:mime/mime.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 
+/// Último paso del registro: foto de perfil (opcional) y entrada a la app.
 class ProfilePictureController extends ChangeNotifier {
-  bool acceptedTerms = false;
   File imageFile = File('');
   bool isLoading = false;
 
@@ -40,70 +41,74 @@ class ProfilePictureController extends ChangeNotifier {
     return snapshot.ref.getDownloadURL();
   }
 
-  /// Enviar URL de la imagen al backend
-  Future<void> sendImageToBackend(String id, String urlFoto) async {
+  /// Guarda la URL de la foto en el backend. Devuelve si lo logró.
+  Future<bool> sendImageToBackend(String id, String urlFoto) async {
     debugPrint("Enviando URL de imagen al backend para el usuario: $id");
-    final String apiUrl = ApiConstants.user(id);
-    try {
-      final response = await ApiClient.put(
-        Uri.parse(apiUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({'profilePhoto': urlFoto}),
-      );
-
-      if (response.statusCode != 200) {
-        debugPrint('Error al actualizar imagen: ${response.body}');
-      }
-    } catch (e) {
-      debugPrint('Excepción al enviar imagen: $e');
+    final response = await ApiClient.put(
+      Uri.parse(ApiConstants.user(id)),
+      headers: {'Content-Type': 'application/json'},
+      body: jsonEncode({'profilePhoto': urlFoto}),
+    );
+    if (response.statusCode != 200) {
+      debugPrint('Error al actualizar imagen: ${response.body}');
     }
+    return response.statusCode == 200;
   }
 
-  /// Confirmar acción final del registro
-  Future<bool> confirm(BuildContext context) async {
-    if (!acceptedTerms || isLoading) return false;
+  /// Termina el registro: sube la foto si hay una (y [skipPhoto] es false) y
+  /// abre la sesión en la app. Devuelve false solo si no hay cuenta creada.
+  Future<bool> confirm(BuildContext context, {bool skipPhoto = false}) async {
+    if (isLoading) return false;
+
+    final registerProvider = context.read<RegisterProvider>();
+    final userProvider = context.read<UserProvider>();
+    final created = registerProvider.user;
+    if (created == null) {
+      debugPrint('Error en confirmar: no hay cuenta recién creada');
+      return false;
+    }
+    User user = created;
 
     isLoading = true;
     notifyListeners();
 
     try {
-      final registerProvider =
-          Provider.of<RegisterProvider>(context, listen: false);
-      final id = registerProvider.id;
-      if (id == null) throw Exception('ID de usuario no encontrado');
-      // La cuenta ya está creada en este punto: si la foto falla, el registro
-      // sigue y el usuario puede subirla luego desde su perfil.
-      if (imageFile.path.isNotEmpty && await imageFile.exists()) {
+      // La cuenta ya existe: si la foto falla, el registro sigue y el usuario
+      // puede subirla luego desde su perfil.
+      if (!skipPhoto && imageFile.path.isNotEmpty && await imageFile.exists()) {
         try {
-          final urlFoto = await uploadProfileImage(id, imageFile);
-          await sendImageToBackend(id, urlFoto);
+          final urlFoto = await uploadProfileImage(user.id, imageFile);
+          if (await sendImageToBackend(user.id, urlFoto)) {
+            user = await _fetchUser(user.id) ?? user;
+          }
         } catch (e) {
           debugPrint('No se pudo subir la foto de perfil: $e');
         }
       }
-      /*
-      final urlImagen = imageFile != null
-          ? await subirImagenAFirebase(imageFile!, id)
-          : "https://firebasestorage.googleapis.com/v0/b/nodo-b1ff4.firebasestorage.app/o/perfiles%2FiconNodoBlue.png?alt=media&token=22b11580-c0ac-403e-89e3-5f09cc5cd25c";
 
-      await enviarImagenAlBackend(id, urlImagen);
-      */
+      await userProvider.startSession(user);
+      registerProvider.clear();
+
       final prefs = await SharedPreferences.getInstance();
       await prefs.setBool('seen_welcome', true);
-
       return true;
-    } catch (e) {
-      debugPrint('Error en confirmar: $e');
-      return false;
     } finally {
+      // El controlador vive en toda la app: limpiarlo para el próximo registro.
+      imageFile = File('');
       isLoading = false;
       notifyListeners();
     }
   }
 
-  /// Actualizar el estado de aceptación de términos
-  void toggleAccepted(bool? value) {
-    acceptedTerms = value ?? false;
-    notifyListeners();
+  /// El usuario con la foto ya guardada. null si no se pudo leer.
+  Future<User?> _fetchUser(String id) async {
+    try {
+      final response = await ApiClient.get(Uri.parse(ApiConstants.user(id)));
+      if (response.statusCode != 200) return null;
+      return User.fromJson(jsonDecode(response.body) as Map<String, dynamic>);
+    } catch (e) {
+      debugPrint('No se pudo leer el usuario tras subir la foto: $e');
+      return null;
+    }
   }
 }

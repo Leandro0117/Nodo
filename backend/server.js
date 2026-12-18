@@ -16,6 +16,12 @@ import reviewRouter from "./routes/reviewsRoutes.js";
 import { setupChatWebSocket } from "./ws/chatWsServer.js";
 
 const app = express();
+// Detrás de un proxy (Railway, balanceador de AWS) hay que confiar en él para
+// leer la IP real del cliente; la usa el límite de intentos (utils/rateLimit.js).
+if (process.env.TRUST_PROXY) {
+  const hops = Number(process.env.TRUST_PROXY);
+  app.set("trust proxy", Number.isNaN(hops) ? process.env.TRUST_PROXY : hops);
+}
 app.use(cors());
 app.use(express.json());
 

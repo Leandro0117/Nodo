@@ -32,6 +32,14 @@ class UserProvider with ChangeNotifier {
     }
   }
 
+  /// Entra a la app con una cuenta recién creada: el registro ya dejó la
+  /// sesión abierta, así que no hace falta pasar por el login.
+  Future<void> startSession(User user) async {
+    _user = user;
+    notifyListeners();
+    await _authService.registrarDispositivo(user.id);
+  }
+
   Future<void> logout() async {
     if (_user == null) return;
     await _authService.logout(_user!.id);

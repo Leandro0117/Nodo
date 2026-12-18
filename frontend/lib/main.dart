@@ -50,6 +50,15 @@ abstract class AppRoutes {
 void main() async {
   WidgetsFlutterBinding.ensureInitialized();
   await dotenv.load(fileName: ".env");
+  // Una URL base sin /api hace que todas las rutas respondan 404 con un
+  // error genérico. En debug se detiene aquí con el motivo claro.
+  assert(
+    RegExp(r'^https?://.+/api/?$')
+        .hasMatch(dotenv.env['API_BASE_URL'] ?? ''),
+    'API_BASE_URL en frontend/.env debe ser la URL del backend terminada en '
+    '/api (por ejemplo http://10.0.2.2:3001/api). '
+    'Valor actual: "${dotenv.env['API_BASE_URL']}"',
+  );
   await Firebase.initializeApp(
     options: DefaultFirebaseOptions.currentPlatform,
   );

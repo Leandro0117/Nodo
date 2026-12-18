@@ -9,7 +9,7 @@ class GeneralCategoryService {
     debugPrint('Obteniendo categorías generales desde el servicio...');
     final response = await http
         .get(Uri.parse(ApiConstants.generalCategories))
-        .timeout(const Duration(seconds: 3));
+        .timeout(const Duration(seconds: 10));
     if (response.statusCode == 200) {
       final List data = json.decode(response.body);
       return data.map((e) => Categorie.fromJson(e)).toList();

@@ -5,6 +5,14 @@ import { logRegistro, mask } from "../utils/debugLog.js";
 import { deactivateAccount, cleanUpDeactivatedAccount, ActiveJobsError } from "../services/accountService.js";
 import { signSessionToken } from "../utils/auth.js";
 import { privateUser, publicUser } from "../utils/userView.js";
+import {
+  toColombianE164,
+  parseBirthDate,
+  validateRegistration,
+  sendValidationErrors,
+  EMAIL_RE,
+  passwordProblem,
+} from "../utils/registerValidation.js";
 
 // Solo para desarrollo local (por ejemplo, probar desde Bruno sin SMS).
 // Las cuentas creadas así quedan con verified = false y firebase_uid = null.
@@ -16,30 +24,9 @@ if (SKIP_PHONE_VERIFICATION) {
   );
 }
 
-// Normaliza un celular colombiano a E.164 (+573001234567). Acepta
-// "3001234567", "300 123 4567", "573001234567" o "+573001234567".
-// Devuelve null si no es un celular válido (10 dígitos que empiezan por 3).
-function toColombianE164(phone) {
-  const digits = String(phone ?? "").replace(/\D/g, "");
-  const local = digits.length === 12 && digits.startsWith("57") ? digits.slice(2) : digits;
-  return /^3\d{9}$/.test(local) ? `+57${local}` : null;
-}
-
 const userInclude = {
   worker: { include: { workerCategories: { include: { generalCategory: true } } } },
 };
-
-// The frontend's date picker sends dates as "dd/MM/yyyy", which JS's Date
-// constructor cannot parse reliably (it expects ISO format). Accepts both
-// "dd/MM/yyyy" and ISO strings.
-function parseBirthDate(value) {
-  const ddmmyyyy = /^(\d{1,2})\/(\d{1,2})\/(\d{4})$/.exec(value);
-  if (ddmmyyyy) {
-    const [, day, month, year] = ddmmyyyy;
-    return new Date(Number(year), Number(month) - 1, Number(day));
-  }
-  return new Date(value);
-}
 
 // El propio usuario ve todos sus datos; los demás, solo el perfil público.
 // Las cuentas que no están activas no se muestran a nadie más.
@@ -58,7 +45,8 @@ export const getUser = async (req, res) => {
     res.json(isSelf ? privateUser(user) : publicUser(user));
   } catch (error) {
     if (!res.headersSent) {
-      res.status(500).json({ message: error.message });
+      console.error("Error getting user:", error);
+      res.status(500).json({ message: "Internal server error" });
     }
   }
 };
@@ -73,35 +61,15 @@ export const createUser = async (req, res) => {
       `phoneIdToken: ${data.phoneIdToken ? `sí (${data.phoneIdToken.length} caracteres)` : "NO"}`
     );
 
-    const requiredFields = [
-      "firstName",
-      "lastName",
-      "dni",
-      "email",
-      "phone",
-      "birthDate",
-      "password",
-    ];
-    const missing = requiredFields.filter((field) => !data[field]);
-    if (missing.length > 0) {
-      logRegistro(`✗ Faltan campos: ${missing.join(", ")}`);
-      return res.status(400).json({
-        message: `Missing required fields: ${missing.join(", ")}`,
-      });
-    }
-
-    const birthDate = parseBirthDate(data.birthDate);
-    if (isNaN(birthDate.getTime())) {
-      return res.status(400).json({ message: "Invalid birthDate." });
+    const { errors, data: clean } = validateRegistration(data);
+    if (Object.keys(errors).length > 0) {
+      logRegistro(`✗ Datos inválidos en: ${Object.keys(errors).join(", ")} → 400`);
+      return sendValidationErrors(res, errors);
     }
 
     // El celular debe venir confirmado por Firebase con el código de 6 dígitos.
-    const phoneE164 = toColombianE164(data.phone);
+    const { phoneE164 } = clean;
     logRegistro(`Celular recibido "${mask(data.phone)}" → normalizado ${mask(phoneE164)}`);
-    if (!phoneE164) {
-      logRegistro("✗ No es un celular colombiano válido (10 dígitos que empiezan por 3)");
-      return res.status(400).json({ message: "Invalid phone number." });
-    }
 
     let phoneVerified = false;
     let firebaseUid = null;
@@ -123,50 +91,60 @@ export const createUser = async (req, res) => {
       }
     } else if (!SKIP_PHONE_VERIFICATION) {
       logRegistro("✗ Llegó sin phoneIdToken y DEV_SKIP_PHONE_VERIFICATION no está activa → 400");
-      return res.status(400).json({ message: "Missing phoneIdToken." });
+      return sendValidationErrors(res, {
+        phoneIdToken: "Falta la verificación del celular por SMS.",
+      });
     } else {
-      console.warn(`⚠️  Cuenta ${data.email} creada sin verificar el celular (modo desarrollo).`);
+      console.warn(`⚠️  Cuenta ${mask(clean.email)} creada sin verificar el celular (modo desarrollo).`);
     }
 
-    const passwordHash = await bcrypt.hash(data.password, 10);
+    const passwordHash = await bcrypt.hash(clean.password, 10);
 
+    // Usuario, perfil de trabajador y rubros van en una sola escritura anidada,
+    // que Prisma ejecuta como una transacción: o se crea todo o nada. Así no
+    // quedan cuentas a medias que después bloqueen el reintento con un 409.
+    // La foto de perfil no se acepta aquí: se sube después con PUT /user/:id.
     const user = await prisma.appUser.create({
       data: {
-        firstName: data.firstName,
-        lastName: data.lastName,
-        secondLastName: data.secondLastName ?? null,
-        dni: data.dni,
-        email: data.email,
+        firstName: clean.firstName,
+        lastName: clean.lastName,
+        secondLastName: clean.secondLastName,
+        dni: clean.dni,
+        email: clean.email,
         // Se guarda en formato local (10 dígitos) para que el login por teléfono siga igual.
         phone: phoneE164.slice(3),
-        birthDate,
+        birthDate: clean.birthDate,
         passwordHash,
-        profilePhoto: data.profilePhoto ?? null,
-        location: data.location ?? null,
+        location: clean.location,
         // Por ahora "verified" significa "celular confirmado por SMS".
         verified: phoneVerified,
         // Para poder borrar ese usuario de Firebase si la cuenta se desactiva.
         firebaseUid,
+        termsAcceptedAt: new Date(),
+        ...(clean.isWorker && {
+          worker: {
+            create: {
+              description: clean.description,
+              workerCategories: {
+                create: clean.generalCategoryIds.map((generalCategoryId) => ({ generalCategoryId })),
+              },
+            },
+          },
+        }),
       },
+      include: userInclude,
     });
 
-    logRegistro(`✓ Usuario creado ${user.id} · verified=${phoneVerified}`);
+    logRegistro(
+      `✓ Usuario creado ${user.id} · verified=${phoneVerified}` +
+      (clean.isWorker ? ` · trabajador con ${clean.generalCategoryIds.length} rubro(s)` : "")
+    );
 
-    let worker = null;
-    if (data.isWorker) {
-      worker = await prisma.worker.create({
-        data: {
-          userId: user.id,
-          description: data.description ?? null,
-        },
-      });
-    }
-
-    // La app queda con sesión para terminar el registro (rubros, foto).
+    // La app queda con sesión para terminar el registro (foto de perfil).
     res.status(200).json({
       message: "User registered successfully",
       token: signSessionToken(user),
-      user: { ...privateUser(user), worker: worker ? { ...worker, workerCategories: [] } : null },
+      user: privateUser(user),
     });
   } catch (error) {
     console.error("Error creating user:", error);
@@ -176,34 +154,39 @@ export const createUser = async (req, res) => {
         message: "A user with that DNI, email, or phone already exists.",
       });
     }
-    res.status(500).json({ message: "Error registering user", error: error.message });
+    if (error.code === "P2003") {
+      logRegistro("✗ Algún rubro no existe → 400");
+      return sendValidationErrors(res, { generalCategoryIds: "Alguno de los rubros elegidos no existe." });
+    }
+    res.status(500).json({ message: "Error registering user" });
   }
 };
 
 // Se llama antes de enviar el SMS, para no gastar un mensaje en un registro
-// que después fallaría por cédula, correo o teléfono repetidos.
+// que después fallaría por datos inválidos o por cédula, correo o teléfono
+// repetidos. Recibe el formulario completo menos la contraseña (esa la valida
+// la app y otra vez createUser).
 export const checkAvailability = async (req, res) => {
-  const { email, phone, dni } = req.body ?? {};
-  const phoneE164 = toColombianE164(phone);
-  logRegistro(`checkAvailability · correo ${email} · cédula ${dni} · celular "${mask(phone)}" → ${mask(phoneE164)}`);
+  const { errors, data: clean } = validateRegistration(req.body, { requirePassword: false });
+  const { email, dni, phoneE164 } = clean;
+  logRegistro(`checkAvailability · correo ${mask(email)} · cédula ${mask(dni, 2)} · celular → ${mask(phoneE164)}`);
 
-  if (!email || !dni || !phoneE164) {
-    logRegistro("✗ Datos incompletos o celular inválido → 400");
-    return res.status(400).json({
-      message: "email, dni and a valid Colombian mobile phone are required.",
-    });
+  if (Object.keys(errors).length > 0) {
+    logRegistro(`✗ Datos inválidos en: ${Object.keys(errors).join(", ")} → 400`);
+    return sendValidationErrors(res, errors);
   }
 
   try {
     const existing = await prisma.appUser.findFirst({
-      where: { OR: [{ email }, { dni }, { phone: phoneE164.slice(3) }] },
+      // Sin distinguir mayúsculas, por si quedan correos viejos sin normalizar.
+      where: { OR: [{ email: { equals: email, mode: "insensitive" } }, { dni }, { phone: phoneE164.slice(3) }] },
       select: { id: true, email: true, dni: true, phone: true },
     });
 
     if (existing) {
       // Solo en el log: la respuesta no dice qué dato está ocupado, a propósito.
       const taken = [
-        existing.email === email && "correo",
+        existing.email.toLowerCase() === email && "correo",
         existing.dni === dni && "cédula",
         existing.phone === phoneE164.slice(3) && "celular",
       ].filter(Boolean);
@@ -222,11 +205,16 @@ export const checkAvailability = async (req, res) => {
 };
 
 export const login = async (req, res) => {
-  const { identifier, password } = req.body; // phone or email
+  const { password } = req.body ?? {};
+  const identifier = typeof req.body?.identifier === "string" ? req.body.identifier.trim() : ""; // phone or email
+  if (!identifier || typeof password !== "string") {
+    return res.status(401).json({ messageFail: "Invalid credentials" });
+  }
 
   try {
     const user = await prisma.appUser.findFirst({
-      where: { OR: [{ phone: identifier }, { email: identifier }] },
+      // El correo no distingue mayúsculas: Ana@x.com entra a la cuenta de ana@x.com.
+      where: { OR: [{ phone: identifier }, { email: { equals: identifier, mode: "insensitive" } }] },
       include: userInclude,
     });
 
@@ -252,7 +240,7 @@ export const login = async (req, res) => {
     });
   } catch (error) {
     console.error("Error en login:", error);
-    return res.status(500).json({ messageFail: "Server error", error: error.message });
+    return res.status(500).json({ messageFail: "Server error" });
   }
 };
 
@@ -281,6 +269,18 @@ export const updateUser = async (req, res) => {
     const data = {};
     for (const field of EDITABLE_USER_FIELDS) {
       if (body[field] !== undefined) data[field] = body[field];
+    }
+    if (data.email !== undefined) {
+      data.email = String(data.email).trim().toLowerCase();
+      if (!EMAIL_RE.test(data.email) || data.email.length > 254) {
+        return res.status(400).json({ message: "Invalid email." });
+      }
+      // El índice único distingue mayúsculas; esta revisión no.
+      const taken = await prisma.appUser.findFirst({
+        where: { id: { not: userId }, email: { equals: data.email, mode: "insensitive" } },
+        select: { id: true },
+      });
+      if (taken) return res.status(409).json({ message: "That email is already in use." });
     }
     if (data.birthDate) {
       data.birthDate = parseBirthDate(data.birthDate);
@@ -368,7 +368,7 @@ export const activateWorker = async (req, res) => {
     res.json({ message: "Perfil de trabajador activado correctamente" });
   } catch (error) {
     console.error(error);
-    res.status(500).json({ message: error.message });
+    res.status(500).json({ message: "Internal server error" });
   }
 };
 
@@ -381,8 +381,10 @@ export const resetPassword = async (req, res) => {
   if (!phoneIdToken || !newPassword) {
     return res.status(400).json({ message: "phoneIdToken and newPassword are required." });
   }
-  if (newPassword.length < 6) {
-    return res.status(400).json({ message: "The password must be at least 6 characters long." });
+  // Mismas reglas que en el registro.
+  const problem = passwordProblem(newPassword);
+  if (problem) {
+    return sendValidationErrors(res, { newPassword: problem });
   }
 
   let verifiedPhone;
